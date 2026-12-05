@@ -427,3 +427,96 @@ body.flow-off .rk-flow.on{animation:none}
 .scenrow .btn{cursor:pointer;height:28px}
 .scenrow .btn.on{border-color:var(--accent);color:var(--accent);
   background:color-mix(in srgb,var(--accent) 12%,transparent)}
+
+
+/* ============================================================
+   INK — drawing layer + pen palette
+   ============================================================ */
+.inklayer{position:absolute;left:0;top:0;z-index:30;pointer-events:none;touch-action:none}
+body.inking .inklayer{pointer-events:auto;cursor:none}
+.inklayer.live,body.inking .inklayer.live{pointer-events:none;z-index:31}
+body.inking .slide{user-select:none;-webkit-user-select:none}
+.inkcursor{position:fixed;left:0;top:0;z-index:70;will-change:transform;pointer-events:none;border-radius:50%;display:none;
+  border:1px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+.inkcursor::after{content:"";position:absolute;left:50%;top:50%;width:2px;height:2px;margin:-1px 0 0 -1px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+
+.inkpanel{position:fixed;left:14px;top:70px;z-index:45;width:236px;max-height:calc(100vh - 140px);overflow-y:auto;
+  background:var(--panel-solid);border:1px solid var(--stroke-strong);border-radius:14px;box-shadow:var(--shadow);
+  padding:10px 12px 12px;font-size:12.5px;color:var(--muted);scrollbar-width:thin}
+.inkpanel[hidden],.inkpanel [hidden]{display:none!important}
+.ink-hd{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.ink-hd .k{flex:1;font:600 10.5px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.ink-hd button{width:24px;height:24px;border-radius:7px;border:1px solid var(--stroke);background:transparent;color:var(--muted);cursor:pointer;font:600 12px var(--sans)}
+.ink-hd button:hover{border-color:var(--accent);color:var(--accent)}
+.ink-tools{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ink-tools button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 8px;border-radius:9px;
+  border:1px solid var(--stroke);background:var(--panel-2);color:var(--text);cursor:pointer;font:600 12px var(--sans);text-align:left}
+.ink-tools button small{font:500 10.5px var(--sans);color:var(--dim)}
+.ink-tools button:hover{border-color:var(--stroke-strong)}
+.ink-tools button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.ink-tools button.on small{color:var(--accent)}
+#inkPreview{display:block;width:100%;height:46px;margin:10px 0 6px;border-radius:9px;background:#fff}
+.ink-colors{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.ink-colors button,.ink-custom{width:22px;height:22px;border-radius:6px;border:1px solid var(--stroke-strong);cursor:pointer;padding:0;position:relative}
+.ink-colors button.on{outline:2px solid var(--accent);outline-offset:2px}
+.ink-custom{overflow:hidden;background:conic-gradient(#f87171,#fbbf24,#34d399,#4ea8ff,#a78bfa,#f87171)}
+.ink-custom input{position:absolute;inset:-6px;width:40px;height:40px;opacity:0;cursor:pointer}
+.ink-sl{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 8px;margin:8px 0}
+.ink-sl span{color:var(--text);font-weight:500}
+.ink-sl b{font:600 11.5px var(--mono);color:var(--text);min-width:34px;text-align:right}
+.ink-sl input{grid-column:1 / -1}
+.ink-act{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.ink-act button{height:32px;border-radius:9px;border:1px solid var(--stroke);background:var(--panel-2);color:var(--text);cursor:pointer;
+  font:600 12px var(--sans);display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.ink-act button svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ink-act button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.ink-act button:disabled{opacity:.35;cursor:default}
+.ink-act button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+.ink-note{margin:9px 0 0;font-size:11.2px;color:var(--dim);line-height:1.45}
+.inkpanel.min .ink-body{display:none}
+#drawBtn.on{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+@media print{.inkpanel,.inkcursor{display:none!important}}
+@media(max-width:680px){.inkpanel{left:8px;right:8px;width:auto;top:auto;bottom:62px;max-height:46vh}}
+
+/* phone / tablet: finger-sized targets, and the panel out of the thumb zone */
+@media(max-width:680px){
+  .ink-colors button,.ink-custom{width:30px;height:30px}
+  .ink-tools button{padding:9px 8px}
+  .ink-act button{height:38px}
+  .ink-hd button{width:30px;height:30px}
+  .inkpanel input[type=range]{height:26px}
+}
+/* while drawing, the page itself must not pan or pinch under the finger */
+body.inking,body.inking .deck,body.inking .slide{touch-action:none;overscroll-behavior:contain}
+
+/* ============================================================
+   OFF-SCREEN SLIDES COST NOTHING
+   Slides are stacked and hidden with visibility, not display, so every
+   deck's flow dashes, wifi pulses and spinning rings all kept ticking —
+   239 running animations when only ~66 were on screen. Freezing the
+   hidden ones is the single biggest win on a phone.
+   ============================================================ */
+.slide:not(.on),.slide:not(.on) *{animation-play-state:paused!important}
+.slide:not(.on){content-visibility:hidden}
+.slide.on,.slide.on *{animation-play-state:running}
+
+/* the cover orbit is decorative; a phone can skip it entirely */
+@media(max-width:680px){
+  .orbit .ring{animation:none}
+  #stars{opacity:.55}
+}
+
+/* ============================================================
+   SCROLL COST ON SMALL SCREENS
+   Every .card carried backdrop-filter:blur(14px) — 164 blurred
+   layers on the page. The compositor re-samples each one while the
+   slide scrolls, which is where the scrolling stutter came from.
+   A phone gets the solid panel colour instead; the blur is a
+   desktop luxury and is invisible at this size anyway.
+   ============================================================ */
+@media(max-width:860px){
+  .topbar,.btn,.card,.simcard,.inkpanel,.tip{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .card,.simcard{background:var(--panel-solid);box-shadow:none}
+  .topbar{background:var(--panel-solid)}
+  .rail button.on,.orbit .dot{box-shadow:none}
+}

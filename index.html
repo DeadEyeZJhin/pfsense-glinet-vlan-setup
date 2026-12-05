@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="deck.css?v=4">
+<link rel="stylesheet" href="deck.css?v=6">
 </head>
 <body>
 
@@ -31,6 +31,9 @@
   <button class="btn" id="flowBtn" title="Cycle traffic-flow animation (L)">
     <svg viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg><span id="flowLabel">Flow: both</span>
   </button>
+  <button class="btn" id="drawBtn" title="Draw on slides (D)">
+    <svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16 4.6l3.4 3.4L8.6 18.8z"/><path d="M14 7l3 3"/></svg><span>Draw</span>
+  </button>
   <button class="btn" id="notesBtn" title="Toggle speaker notes (N)">
     <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Notes</span>
   </button>
@@ -48,7 +51,7 @@
   <button class="btn" id="prevBtn"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
   <button class="btn" id="nextBtn"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
 </div>
-<div class="hint">← → navigate · T theme · L flow · N notes · F present · P print</div>
+<div class="hint">← → or the arrows below to move · D draw · T theme · L flow · N notes · F present · P print</div>
 
 <main class="deck" id="deck">
 
@@ -217,6 +220,7 @@
       <div class="card tight"><div class="kpi good">1</div><div class="lbl">Shaped queue (FQ-CoDel)</div></div>
     </div>
     <div class="note"><b>The switch:</b> TP-Link JetStream <b>T1500G-10PS</b> (TL-SG2210P) — 8 gigabit ports plus 2 SFP slots. Six ports are in use: one trunk from pfSense and five VLANs out. Two copper ports and both fibre slots are spare, which is what “room to grow” means in practice.</div>
+    <div class="note good"><b>One NAT, and only one.</b> pfSense is the single translation point on this site — the modem is bridged, so the public IP lands on pfSense and <b>nothing below it translates again</b>. <b>A VLAN is not a NAT.</b> <span class="ip">192.168.110.1</span>, <span class="ip">192.168.20.1</span> and the rest are <i>routed interfaces</i> on the same router: a packet from VLAN 20 is routed and firewalled, not re-addressed a second time. The only way a second NAT appears is if a client plugs their own router into their VLAN — that is <b>NAT #2, and it is theirs</b>, not the architecture’s. Compare that with the typical build later in the deck, which stacks three or four.</div>
     <div class="note"><b>One cable, five networks.</b> pfSense connects to the JetStream with a single <i>tagged trunk</i> — every VLAN rides that one cable, labelled. The switch strips the label and drops each VLAN onto its own port. pfSense is the gateway for all five and is the only thing allowed to route between them.</div>
     <div class="speaker"><b>Speaker note</b>Walk it top-down and stop at pfSense: “everything above this line is the ISP’s problem, everything below is under my control — and that control is the product.” Then point at the moving dashes: blue is what comes down, orange is what goes up.</div>
   </div>
@@ -881,7 +885,10 @@
           <li>Each client keeps <b>one consistent public IP</b> — no mid-session hopping</li>
           <li>The site really does use both lines, so total capacity doubles</li>
           <li>Shape each WAN with its own FQ-CoDel instance — both queues stay authoritative</li>
+          <li><b>Yes — it can fail over both ways.</b> ISP A dies and its VLANs ride ISP B; ISP B dies and its VLANs ride ISP A</li>
         </ul>
+        <div class="note good" style="margin-top:10px"><b>How the two-way failover is built.</b> Each pinned group gets its own <b>gateway group</b> with two tiers — VLAN 20/30 is <span class="mono">Tier 1 = ISP A, Tier 2 = ISP B</span>, VLAN 40/50 is the mirror image. The policy route points at the <i>group</i>, not at a single WAN. While both lines are up nothing moves, so the no-hopping promise holds; when one line fails its clients are carried by the other.</div>
+        <div class="note" style="margin-top:10px"><b>The honest trade.</b> A failover <i>is</i> an IP change — the clients that move will be logged out once and games will drop once, exactly as in Option 1. That is the difference that matters: a <b>single IP change during an outage</b> is normal, while <b>continuous hopping while both lines are healthy</b> is what broke the site. Set the gateway monitor to a real target (not the ISP gateway itself) and leave the dead-gateway timers generous, or a lossy line will flap the groups back and forth and recreate the problem by accident.</div>
       </div>
     </div>
     <div class="grid g3" style="margin-top:14px">
@@ -1330,6 +1337,6 @@
 
 </main>
 
-<script src="deck.js?v=4"></script>
+<script src="deck.js?v=6"></script>
 </body>
 </html>

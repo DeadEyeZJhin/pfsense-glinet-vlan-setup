@@ -4,6 +4,7 @@ Bundle index.html + deck.css + deck.js + assets/ into single self-contained file
 
   presentation.html  full standalone page (open offline, e-mail it, drop it anywhere)
   artifact.html      body-only fragment for publishing as a hosted Artifact
+  partnership.html   standalone build of partner.html (private, git-ignored)
 
 Each asset is embedded exactly once in an ASSETS map and resolved at load time,
 so an icon used twelve times still costs one copy.
@@ -16,12 +17,14 @@ read = lambda p: io.open(os.path.join(ROOT, p), encoding='utf-8').read()
 html = read('index.html')
 css  = read('deck.css')
 js   = read('deck.js')
+# private partnership deck: same chrome and deck.js, kept out of the public repo
+partner = read('partner.html') if os.path.exists(os.path.join(ROOT, 'partner.html')) else ''
 
 # ---- 1. collect every referenced asset, once ------------------------------
 # literal paths written out in the html/js...
 refs = set(re.findall(
     r'assets/(?:[A-Za-z0-9._\-]+/)*[A-Za-z0-9._\-]+\.(?:png|svg|jpe?g|webp|gif)',
-    html + js))
+    html + partner + js))
 # ...plus the device icons, whose paths are assembled at runtime by assetURL()
 for sub in ('devices', 'art', 'flat'):
     d = os.path.join(ROOT, 'assets', sub)
@@ -39,11 +42,7 @@ for rel in refs:
         table[rel] = 'data:%s;base64,%s' % (mime, base64.b64encode(f.read()).decode())
 print('embedding %d unique assets' % len(table))
 
-# ---- 2. HTML: defer image sources so nothing 404s before the map loads ----
-html = re.sub(r'(<img\b[^>]*?)\bsrc="(assets/[^"]+)"', r'\1data-src="\2"', html)
-html = re.sub(r'<link rel="icon" href="assets/[^"]+">', '', html, count=1)
-
-# ---- 3. JS: resolve the two runtime-swapped icons through the map ---------
+# ---- 2. JS: resolve the two runtime-swapped icons through the map ---------
 js = js.replace("'assets/sun.png'", "ASSETS['assets/sun.png']")
 js = js.replace("'assets/moon.png'", "ASSETS['assets/moon.png']")
 # device icons resolve through assetURL(), which reads the same ASSETS map
@@ -62,13 +61,23 @@ boot = (
   '</script>'
 )
 
-html = re.sub(r'<link rel="stylesheet" href="deck\.css[^"]*">',
-              lambda m: '<style>\n' + css + '\n</style>', html, count=1)
-html = re.sub(r'<script src="deck\.js[^"]*"></script>',
-              lambda m: boot + '\n<script>\n' + js + '\n</script>', html, count=1)
+# ---- 3. HTML: defer image sources so nothing 404s before the map loads,
+#      then inline the stylesheet and scripts
+def standalone(html):
+    html = re.sub(r'(<img\b[^>]*?)\bsrc="(assets/[^"]+)"', r'\1data-src="\2"', html)
+    html = re.sub(r'<link rel="icon" href="assets/[^"]+">', '', html, count=1)
+    html = re.sub(r'<link rel="stylesheet" href="deck\.css[^"]*">',
+                  lambda m: '<style>\n' + css + '\n</style>', html, count=1)
+    html = re.sub(r'<script src="deck\.js[^"]*"></script>',
+                  lambda m: boot + '\n<script>\n' + js + '\n</script>', html, count=1)
+    return html
 
+html = standalone(html)
 io.open(os.path.join(ROOT, 'presentation.html'), 'w',
         encoding='utf-8', newline='\n').write(html)
+if partner:
+    io.open(os.path.join(ROOT, 'partnership.html'), 'w',
+            encoding='utf-8', newline='\n').write(standalone(partner))
 
 # ---- 4. artifact build: content only (host supplies doctype/html/head/body)
 title = re.search(r'<title>.*?</title>', html, re.S).group(0)
@@ -79,5 +88,5 @@ body  = re.search(r'<body>(.*)</body>', html, re.S).group(1)
 io.open(os.path.join(ROOT, 'artifact.html'), 'w', encoding='utf-8',
         newline='\n').write('\n'.join([title] + fonts + [style, body]))
 
-for f in ('presentation.html', 'artifact.html'):
+for f in ('presentation.html', 'artifact.html') + (('partnership.html',) if partner else ()):
     print('%-20s %8.1f KB' % (f, os.path.getsize(os.path.join(ROOT, f)) / 1024))

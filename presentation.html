@@ -440,6 +440,99 @@ body.flow-off .rk-flow.on{animation:none}
 .scenrow .btn.on{border-color:var(--accent);color:var(--accent);
   background:color-mix(in srgb,var(--accent) 12%,transparent)}
 
+
+/* ============================================================
+   INK — drawing layer + pen palette
+   ============================================================ */
+.inklayer{position:absolute;left:0;top:0;z-index:30;pointer-events:none;touch-action:none}
+body.inking .inklayer{pointer-events:auto;cursor:none}
+.inklayer.live,body.inking .inklayer.live{pointer-events:none;z-index:31}
+body.inking .slide{user-select:none;-webkit-user-select:none}
+.inkcursor{position:fixed;left:0;top:0;z-index:70;will-change:transform;pointer-events:none;border-radius:50%;display:none;
+  border:1px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+.inkcursor::after{content:"";position:absolute;left:50%;top:50%;width:2px;height:2px;margin:-1px 0 0 -1px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+
+.inkpanel{position:fixed;left:14px;top:70px;z-index:45;width:236px;max-height:calc(100vh - 140px);overflow-y:auto;
+  background:var(--panel-solid);border:1px solid var(--stroke-strong);border-radius:14px;box-shadow:var(--shadow);
+  padding:10px 12px 12px;font-size:12.5px;color:var(--muted);scrollbar-width:thin}
+.inkpanel[hidden],.inkpanel [hidden]{display:none!important}
+.ink-hd{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.ink-hd .k{flex:1;font:600 10.5px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.ink-hd button{width:24px;height:24px;border-radius:7px;border:1px solid var(--stroke);background:transparent;color:var(--muted);cursor:pointer;font:600 12px var(--sans)}
+.ink-hd button:hover{border-color:var(--accent);color:var(--accent)}
+.ink-tools{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ink-tools button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 8px;border-radius:9px;
+  border:1px solid var(--stroke);background:var(--panel-2);color:var(--text);cursor:pointer;font:600 12px var(--sans);text-align:left}
+.ink-tools button small{font:500 10.5px var(--sans);color:var(--dim)}
+.ink-tools button:hover{border-color:var(--stroke-strong)}
+.ink-tools button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.ink-tools button.on small{color:var(--accent)}
+#inkPreview{display:block;width:100%;height:46px;margin:10px 0 6px;border-radius:9px;background:#fff}
+.ink-colors{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.ink-colors button,.ink-custom{width:22px;height:22px;border-radius:6px;border:1px solid var(--stroke-strong);cursor:pointer;padding:0;position:relative}
+.ink-colors button.on{outline:2px solid var(--accent);outline-offset:2px}
+.ink-custom{overflow:hidden;background:conic-gradient(#f87171,#fbbf24,#34d399,#4ea8ff,#a78bfa,#f87171)}
+.ink-custom input{position:absolute;inset:-6px;width:40px;height:40px;opacity:0;cursor:pointer}
+.ink-sl{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 8px;margin:8px 0}
+.ink-sl span{color:var(--text);font-weight:500}
+.ink-sl b{font:600 11.5px var(--mono);color:var(--text);min-width:34px;text-align:right}
+.ink-sl input{grid-column:1 / -1}
+.ink-act{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.ink-act button{height:32px;border-radius:9px;border:1px solid var(--stroke);background:var(--panel-2);color:var(--text);cursor:pointer;
+  font:600 12px var(--sans);display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.ink-act button svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ink-act button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.ink-act button:disabled{opacity:.35;cursor:default}
+.ink-act button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+.ink-note{margin:9px 0 0;font-size:11.2px;color:var(--dim);line-height:1.45}
+.inkpanel.min .ink-body{display:none}
+#drawBtn.on{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+@media print{.inkpanel,.inkcursor{display:none!important}}
+@media(max-width:680px){.inkpanel{left:8px;right:8px;width:auto;top:auto;bottom:62px;max-height:46vh}}
+
+/* phone / tablet: finger-sized targets, and the panel out of the thumb zone */
+@media(max-width:680px){
+  .ink-colors button,.ink-custom{width:30px;height:30px}
+  .ink-tools button{padding:9px 8px}
+  .ink-act button{height:38px}
+  .ink-hd button{width:30px;height:30px}
+  .inkpanel input[type=range]{height:26px}
+}
+/* while drawing, the page itself must not pan or pinch under the finger */
+body.inking,body.inking .deck,body.inking .slide{touch-action:none;overscroll-behavior:contain}
+
+/* ============================================================
+   OFF-SCREEN SLIDES COST NOTHING
+   Slides are stacked and hidden with visibility, not display, so every
+   deck's flow dashes, wifi pulses and spinning rings all kept ticking —
+   239 running animations when only ~66 were on screen. Freezing the
+   hidden ones is the single biggest win on a phone.
+   ============================================================ */
+.slide:not(.on),.slide:not(.on) *{animation-play-state:paused!important}
+.slide:not(.on){content-visibility:hidden}
+.slide.on,.slide.on *{animation-play-state:running}
+
+/* the cover orbit is decorative; a phone can skip it entirely */
+@media(max-width:680px){
+  .orbit .ring{animation:none}
+  #stars{opacity:.55}
+}
+
+/* ============================================================
+   SCROLL COST ON SMALL SCREENS
+   Every .card carried backdrop-filter:blur(14px) — 164 blurred
+   layers on the page. The compositor re-samples each one while the
+   slide scrolls, which is where the scrolling stutter came from.
+   A phone gets the solid panel colour instead; the blur is a
+   desktop luxury and is invisible at this size anyway.
+   ============================================================ */
+@media(max-width:860px){
+  .topbar,.btn,.card,.simcard,.inkpanel,.tip{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .card,.simcard{background:var(--panel-solid);box-shadow:none}
+  .topbar{background:var(--panel-solid)}
+  .rail button.on,.orbit .dot{box-shadow:none}
+}
+
 </style>
 </head>
 <body>
@@ -462,6 +555,9 @@ body.flow-off .rk-flow.on{animation:none}
   <button class="btn" id="flowBtn" title="Cycle traffic-flow animation (L)">
     <svg viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg><span id="flowLabel">Flow: both</span>
   </button>
+  <button class="btn" id="drawBtn" title="Draw on slides (D)">
+    <svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16 4.6l3.4 3.4L8.6 18.8z"/><path d="M14 7l3 3"/></svg><span>Draw</span>
+  </button>
   <button class="btn" id="notesBtn" title="Toggle speaker notes (N)">
     <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Notes</span>
   </button>
@@ -479,7 +575,7 @@ body.flow-off .rk-flow.on{animation:none}
   <button class="btn" id="prevBtn"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
   <button class="btn" id="nextBtn"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
 </div>
-<div class="hint">← → navigate · T theme · L flow · N notes · F present · P print</div>
+<div class="hint">← → or the arrows below to move · D draw · T theme · L flow · N notes · F present · P print</div>
 
 <main class="deck" id="deck">
 
@@ -648,6 +744,7 @@ body.flow-off .rk-flow.on{animation:none}
       <div class="card tight"><div class="kpi good">1</div><div class="lbl">Shaped queue (FQ-CoDel)</div></div>
     </div>
     <div class="note"><b>The switch:</b> TP-Link JetStream <b>T1500G-10PS</b> (TL-SG2210P) — 8 gigabit ports plus 2 SFP slots. Six ports are in use: one trunk from pfSense and five VLANs out. Two copper ports and both fibre slots are spare, which is what “room to grow” means in practice.</div>
+    <div class="note good"><b>One NAT, and only one.</b> pfSense is the single translation point on this site — the modem is bridged, so the public IP lands on pfSense and <b>nothing below it translates again</b>. <b>A VLAN is not a NAT.</b> <span class="ip">192.168.110.1</span>, <span class="ip">192.168.20.1</span> and the rest are <i>routed interfaces</i> on the same router: a packet from VLAN 20 is routed and firewalled, not re-addressed a second time. The only way a second NAT appears is if a client plugs their own router into their VLAN — that is <b>NAT #2, and it is theirs</b>, not the architecture’s. Compare that with the typical build later in the deck, which stacks three or four.</div>
     <div class="note"><b>One cable, five networks.</b> pfSense connects to the JetStream with a single <i>tagged trunk</i> — every VLAN rides that one cable, labelled. The switch strips the label and drops each VLAN onto its own port. pfSense is the gateway for all five and is the only thing allowed to route between them.</div>
     <div class="speaker"><b>Speaker note</b>Walk it top-down and stop at pfSense: “everything above this line is the ISP’s problem, everything below is under my control — and that control is the product.” Then point at the moving dashes: blue is what comes down, orange is what goes up.</div>
   </div>
@@ -1312,7 +1409,10 @@ body.flow-off .rk-flow.on{animation:none}
           <li>Each client keeps <b>one consistent public IP</b> — no mid-session hopping</li>
           <li>The site really does use both lines, so total capacity doubles</li>
           <li>Shape each WAN with its own FQ-CoDel instance — both queues stay authoritative</li>
+          <li><b>Yes — it can fail over both ways.</b> ISP A dies and its VLANs ride ISP B; ISP B dies and its VLANs ride ISP A</li>
         </ul>
+        <div class="note good" style="margin-top:10px"><b>How the two-way failover is built.</b> Each pinned group gets its own <b>gateway group</b> with two tiers — VLAN 20/30 is <span class="mono">Tier 1 = ISP A, Tier 2 = ISP B</span>, VLAN 40/50 is the mirror image. The policy route points at the <i>group</i>, not at a single WAN. While both lines are up nothing moves, so the no-hopping promise holds; when one line fails its clients are carried by the other.</div>
+        <div class="note" style="margin-top:10px"><b>The honest trade.</b> A failover <i>is</i> an IP change — the clients that move will be logged out once and games will drop once, exactly as in Option 1. That is the difference that matters: a <b>single IP change during an outage</b> is normal, while <b>continuous hopping while both lines are healthy</b> is what broke the site. Set the gateway monitor to a real target (not the ISP gateway itself) and leave the dead-gateway timers generous, or a lossy line will flap the groups back and forth and recreate the problem by accident.</div>
       </div>
     </div>
     <div class="grid g3" style="margin-top:14px">
@@ -1939,7 +2039,7 @@ function siteA(){
   const nodes=[
     {id:'olt', x:W/2-140, y:8,   w:280, h:50, tone:'isp',  title:'PLDT NAPBOX / OLT', lines:['GPON fiber drop']},
     {id:'mdm', x:W/2-140, y:92,  w:280, h:58, tone:'isp',  title:'PLDT Modem', lines:['UnCGNAT · Bridge mode']},
-    {id:'pfs', x:W/2-140, y:184, w:280, h:58, tone:'core', title:'pfSense — edge router', lines:['192.168.2.1 · FQ-CoDel SQM']},
+    {id:'pfs', x:W/2-140, y:184, w:280, h:58, tone:'core', title:'pfSense — edge router', lines:['192.168.2.1 · FQ-CoDel SQM','NAT #1 · the only NAT here'], badge:'1'},
     {id:'sw',  x:W/2-160, y:276, w:320, h:56, tone:'core', title:'TP-Link JetStream T1500G-10PS', lines:['8× GbE + 2× SFP · 802.1Q trunk · STP']}
   ];
   const edges=[
@@ -1950,7 +2050,7 @@ function siteA(){
   VL.forEach((v,i)=>{
     const x = startX + i*(colW+gap);
     nodes.push({id:'v'+i, x, y:366, w:colW, h:66, tone:'vlan', title:v.p+' · '+v.v,
-                lines:[v.ip, 'DHCP .100–.254']});
+                lines:[v.ip, 'DHCP .100–.254', 'routed · no NAT']});
     nodes.push({id:'ap'+i, x:x+16, y:472, w:colW-32, h:44, tone:'edge',
                 title:'LiteBeam AC Gen2', lines:['AP']});
     nodes.push({id:'st'+i, x:x+16, y:574, w:colW-32, h:44, tone:'edge',
@@ -1963,7 +2063,14 @@ function siteA(){
     edges.push({from:'ap'+i,to:'st'+i,label:'5 GHz P2P',wifi:true});
     edges.push({from:'st'+i,to:'cl'+i});
   });
-  return diagram({w:W,h:724,nodes,edges,caption:'Site A production topology'});
+  let svg = diagram({w:W,h:724,nodes,edges,caption:'Site A production topology'});
+  /* the NAT count is the whole point of the slide, so say it on the canvas */
+  svg = svg.replace('</svg>',
+   `<text x="2" y="718" font-family="var(--mono)" font-size="11.5" font-weight="700"
+     fill="var(--good)">1 NAT TOTAL · pfSense — nothing below it translates again</text>
+    <text x="${W-2}" y="718" text-anchor="end" font-family="var(--mono)" font-size="11.5" font-weight="700"
+     fill="var(--muted)">a router a client plugs in here is their own NAT #2</text></svg>`);
+  return svg;
 }
 
 /* ---------- Site B — same chain as Site A, minus the JetStream ---------- */
@@ -2184,8 +2291,8 @@ function dualWanPin(){
   const nodes=[
     {id:'a', x:120,y:6,  w:280,h:52,tone:'isp', title:'ISP A',lines:['public IP  A.A.A.A']},
     {id:'b', x:580,y:6,  w:280,h:52,tone:'isp', title:'ISP B',lines:['public IP  B.B.B.B']},
-    {id:'r', x:W/2-200,y:112,w:400,h:64,tone:'core',title:'Policy routing — pinned per VLAN',
-     lines:['a client group always leaves the same WAN','no IP hopping inside a session']}
+    {id:'r', x:W/2-200,y:112,w:400,h:70,tone:'core',title:'Policy routing — pinned per VLAN',
+     lines:['a client group always leaves the same WAN','no IP hopping inside a session','each WAN is the other’s backup']}
   ];
   const groups=[['VLAN 20','→ always ISP A'],['VLAN 30','→ always ISP A'],
                 ['VLAN 40','→ always ISP B'],['VLAN 50','→ always ISP B']];
@@ -2195,7 +2302,17 @@ function dualWanPin(){
     nodes.push({id:'g'+i,x:sx+i*(cw+gp),y:222,w:cw,h:58,tone:'good',title:g[0],lines:[g[1]]});
     edges.push({from:'r',to:'g'+i,tone:'good'});
   });
-  return diagram({w:W,h:300,nodes,edges,caption:'per-VLAN WAN pinning'});
+  let svg = diagram({w:W,h:300,nodes,edges,caption:'per-VLAN WAN pinning with mutual failover'});
+  /* drawn by hand: the two WANs sit side by side, so the normal top-to-bottom
+     edge router would route this link the long way round */
+  svg = svg.replace('</svg>',
+   `<path d="M410,32 L570,32" fill="none" stroke="var(--good)" stroke-width="1.6" stroke-dasharray="5 4"
+     marker-start="url(#ahg)" marker-end="url(#ahg)"/>
+    <text x="490" y="22" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700"
+     fill="var(--good)">mutual failover</text>
+    <text x="490" y="51" text-anchor="middle" font-family="var(--mono)" font-size="9.5"
+     fill="var(--muted)">either way</text></svg>`);
+  return svg;
 }
 
 
@@ -2322,13 +2439,8 @@ addEventListener('keydown', e=>{
   else if(k.toLowerCase()==='p'){e.preventDefault(); print();}
 });
 
-/* touch swipe */
-let tx=0,ty=0;
-addEventListener('touchstart',e=>{tx=e.changedTouches[0].clientX;ty=e.changedTouches[0].clientY;},{passive:true});
-addEventListener('touchend',e=>{
-  const dx=e.changedTouches[0].clientX-tx, dy=e.changedTouches[0].clientY-ty;
-  if(Math.abs(dx)>70 && Math.abs(dx)>Math.abs(dy)*1.6) go(idx + (dx<0?1:-1));
-},{passive:true});
+/* No swipe-to-change-slide: on a phone it fights pinch-zoom panning, so a
+   zoomed-in read would jump slides. Use the arrows, the rail or the keys. */
 
 function toggleFs(){
   if(!document.fullscreenElement) document.documentElement.requestFullscreen?.();
@@ -2398,53 +2510,103 @@ applyFlow();
    ============================================================ */
 (function(){
   const cv = document.getElementById('stars'), ctx = cv.getContext('2d');
-  let W,H,dpr,stars=[];
-  function css(v){ return getComputedStyle(root).getPropertyValue(v).trim(); }
+  let W,H,dpr,stars=[],links=true;
+
+  /* Theme colours were read with getComputedStyle on every frame, for every
+     star. They only change when the theme does, so read them then. */
+  let COL = {};
+  function readColours(){
+    const g = v => getComputedStyle(root).getPropertyValue(v).trim();
+    const lightTheme = root.dataset.theme === 'light';
+    COL = {
+      base: g('--star') || '#cfd8ee',
+      acc:  g('--accent') || '#FF7A18',
+      link: lightTheme ? 'rgba(80,100,140,' : 'rgba(190,210,255,',
+      alpha: lightTheme ? .38 : .72
+    };
+  }
+  new MutationObserver(readColours).observe(root, {attributes:true, attributeFilter:['data-theme']});
+
   function resize(){
-    dpr = Math.min(devicePixelRatio||1, 2);
+    /* A phone gains nothing from a 2× backing store for a few dim dots, and it
+       pays for it on every frame. The link mesh is the expensive part, so a
+       narrow screen does without it. */
+    const narrow = innerWidth < 760;
+    dpr = Math.min(devicePixelRatio||1, narrow ? 1 : 2);
+    links = !narrow;
     W = cv.width = innerWidth*dpr; H = cv.height = innerHeight*dpr;
     cv.style.width = innerWidth+'px'; cv.style.height = innerHeight+'px';
-    const n = Math.round(innerWidth*innerHeight/9000);
-    stars = Array.from({length:Math.min(n,190)},()=>({
+    const n = Math.round(innerWidth*innerHeight/(narrow ? 22000 : 9000));
+    stars = Array.from({length:Math.min(n, narrow ? 46 : 190)},()=>({
       x:Math.random()*W, y:Math.random()*H,
       r:(Math.random()*1.5+.35)*dpr,
       vx:(Math.random()-.5)*.09*dpr, vy:(Math.random()-.5)*.09*dpr,
       ph:Math.random()*Math.PI*2, sp:.6+Math.random()*1.4,
       hot:Math.random()<.16
     }));
+    readColours();
   }
-  resize(); addEventListener('resize',resize);
-  let t=0;
-  (function loop(){
-    t+=.016;
-    ctx.clearRect(0,0,W,H);
-    const base = css('--star') || '#cfd8ee';
-    const acc  = css('--accent') || '#FF7A18';
-    const link = root.dataset.theme==='light' ? 'rgba(80,100,140,' : 'rgba(190,210,255,';
-    const maxD = 128*dpr;
+  resize();
+  let rt; addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(resize,150); });
+
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches){ drawOnce(); return; }
+
+  /* Links used to be one beginPath+stroke each — 400+ draw calls a frame.
+     Three alpha buckets give the same fade for three strokes. */
+  const BUCKETS = 3;
+  function paintLinks(maxD){
+    const paths = Array.from({length:BUCKETS},()=>new Path2D());
     for(let i=0;i<stars.length;i++){
       const a = stars[i];
+      for(let j=i+1;j<stars.length;j++){
+        const b=stars[j], dx=a.x-b.x, dy=a.y-b.y, d2=dx*dx+dy*dy;
+        if(d2 >= maxD*maxD) continue;                 /* hypot() per pair, dropped */
+        const t = 1 - Math.sqrt(d2)/maxD;
+        const p = paths[Math.min(BUCKETS-1, (t*BUCKETS)|0)];
+        p.moveTo(a.x,a.y); p.lineTo(b.x,b.y);
+      }
+    }
+    ctx.lineWidth = .6*dpr;
+    for(let k=0;k<BUCKETS;k++){
+      ctx.strokeStyle = COL.link + (0.16*((k+.5)/BUCKETS)) + ')';
+      ctx.stroke(paths[k]);
+    }
+  }
+
+  function paintStars(t){
+    const dots = new Path2D(), hot = new Path2D(), glow = new Path2D();
+    let avg = 0;
+    for(const a of stars){
+      const tw = .45 + .55*Math.abs(Math.sin(a.ph + t*a.sp));
+      avg += tw;
+      const p = a.hot ? hot : dots, r = a.r*tw;
+      p.moveTo(a.x+r, a.y);                 /* each disc needs its own subpath, */
+      p.arc(a.x,a.y,r,0,6.2832);            /* or fill() joins it to the last one */
+      if(a.hot){ const gr = a.r*4.5; glow.moveTo(a.x+gr, a.y); glow.arc(a.x,a.y,gr,0,6.2832); }
+    }
+    avg = stars.length ? avg/stars.length : 1;
+    ctx.globalAlpha = COL.alpha * avg;
+    ctx.fillStyle = COL.base; ctx.fill(dots);
+    ctx.fillStyle = COL.acc;  ctx.fill(hot);
+    ctx.globalAlpha = .16 * avg;
+    ctx.fill(glow);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawOnce(){ ctx.clearRect(0,0,W,H); if(links) paintLinks(128*dpr); paintStars(0); }
+
+  let t=0;
+  (function loop(){
+    requestAnimationFrame(loop);
+    if(document.hidden) return;              /* a background tab animates nothing */
+    t+=.016;
+    ctx.clearRect(0,0,W,H);
+    for(const a of stars){
       a.x+=a.vx; a.y+=a.vy;
       if(a.x<0)a.x=W; if(a.x>W)a.x=0; if(a.y<0)a.y=H; if(a.y>H)a.y=0;
-      for(let j=i+1;j<stars.length;j++){
-        const b=stars[j], dx=a.x-b.x, dy=a.y-b.y, d=Math.hypot(dx,dy);
-        if(d<maxD){
-          ctx.strokeStyle = link + (0.16*(1-d/maxD)) + ')';
-          ctx.lineWidth = .6*dpr;
-          ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
-        }
-      }
-      const tw = .45 + .55*Math.abs(Math.sin(a.ph + t*a.sp));
-      ctx.globalAlpha = (root.dataset.theme==='light' ? .38 : .72) * tw;
-      ctx.fillStyle = a.hot ? acc : base;
-      ctx.beginPath(); ctx.arc(a.x,a.y,a.r,0,6.2832); ctx.fill();
-      if(a.hot){
-        ctx.globalAlpha = .16*tw;
-        ctx.beginPath(); ctx.arc(a.x,a.y,a.r*4.5,0,6.2832); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
     }
-    requestAnimationFrame(loop);
+    if(links) paintLinks(128*dpr);
+    paintStars(t);
   })();
 })();
 
@@ -2625,13 +2787,18 @@ applyFlow();
   }
 
   let acc = 0;
+  /* Both lanes used to redraw every frame for the whole session, even with the
+     simulator thirty slides away. Nothing to show = nothing to do. */
+  const simSlide = document.getElementById('simToggle')?.closest('.slide');
+  const visible = () => !document.hidden && simSlide && simSlide.classList.contains('on');
   function frame(now){
+    requestAnimationFrame(frame);
     const dt = Math.min(60, now-last); last = now;
+    if(!visible()) return;
     if(running){ lanes.forEach(L=>step(L, dt)); }
     lanes.forEach(L=>draw(L));
     acc += dt;
     if(acc>140){ acc=0; lanes.forEach(readout); }
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 
@@ -3140,6 +3307,391 @@ function makeRack(host, spec){
     kick();
   });
 })();
+
+/* ============================================================
+   4. INK — shared drawing layer (see the INK module below).
+   The palette markup is injected here so any deck that carries a
+   #drawBtn gets the whole tool from deck.js + deck.css alone.
+   ============================================================ */
+if(document.getElementById('drawBtn') && !document.getElementById('inkPanel')){
+  document.body.insertAdjacentHTML('beforeend', `
+<aside class="inkpanel" id="inkPanel" hidden aria-label="Drawing tools">
+  <div class="ink-hd">
+    <span class="k">Draw</span>
+    <button type="button" id="inkMin" title="Minimise">\u2013</button>
+    <button type="button" id="inkClose" title="Stop drawing (Esc)">\u2715</button>
+  </div>
+  <div class="ink-tools" id="inkTools">
+    <button type="button" data-tool="taper">Taper pen<small>\u5165\u308a\u629c\u304d \u00b7 thin ends</small></button>
+    <button type="button" data-tool="pen">Pen<small>even line</small></button>
+    <button type="button" data-tool="marker">Marker<small>see-through</small></button>
+    <button type="button" data-tool="eraser">Eraser<small>rub out ink</small></button>
+  </div>
+  <div class="ink-body">
+    <canvas id="inkPreview"></canvas>
+    <div class="ink-colors" id="inkColors" data-row="color"></div>
+    <label class="ink-sl" data-row="size"><span>Brush size</span><b data-val="size">10</b>
+      <input type="range" min="1" max="80" step="1" data-set="size"></label>
+    <label class="ink-sl" data-row="opacity"><span>Opacity</span><b data-val="opacity">100%</b>
+      <input type="range" min="5" max="100" step="1" data-set="opacity"></label>
+    <label class="ink-sl" data-row="stab"><span>Stabilization</span><b data-val="stab">30</b>
+      <input type="range" min="0" max="100" step="1" data-set="stab"></label>
+    <label class="ink-sl" data-row="taper"><span>Taper in / out</span><b data-val="taper">50</b>
+      <input type="range" min="0" max="100" step="1" data-set="taper"></label>
+  </div>
+  <div class="ink-act">
+    <button type="button" id="inkUndo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg>Undo</button>
+    <button type="button" id="inkRedo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg>Redo</button>
+    <button type="button" id="inkClear" class="danger" title="Clear this slide (undo brings it back)"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Clear</button>
+  </div>
+  <p class="ink-note">Each slide keeps its own drawing, saved in this browser. Works with a finger, a stylus or a mouse. <b>D</b> draw \u00b7 <b>Ctrl+Z</b> undo \u00b7 <b>Esc</b> stop</p>
+</aside>
+<div class="inkcursor" id="inkCursor"></div>`);
+
+/* ============================================================
+   INK — draw on any slide.
+   Strokes are kept as vectors per slide (keyed by data-title) and
+   replayed on load, so drawings survive reloads and window resizes.
+   Coordinates are stored as fractions of the slide width.
+   One canvas pair follows whichever slide is on screen.
+   ============================================================ */
+(function(){
+/* keyed per document: index.html and partner.html both have a "Cover",
+   so one shared key would let one deck's drawings land on the other's slides */
+const DOC = (location.pathname.split('/').pop() || 'index').replace(/\.html?$/,'');
+const INK_KEY = 'nt-ink-v1:' + DOC, BRUSH_KEY = 'nt-brush-v2';
+const TOOLS = {
+  taper:  {size:8,  opacity:100, stab:100, taper:100},   /* Clip Studio 入り抜き-style: thin in, thin out */
+  pen:    {size:5,  opacity:100, stab:20},
+  marker: {size:22, opacity:35,  stab:10},
+  eraser: {size:30, stab:0}
+};
+const SWATCHES = ['#5AA9E6','#FF7A18','#EF2B2B','#F87171','#34D399','#FBBF24','#A78BFA','#111827','#FFFFFF'];
+
+let B = {tool:'taper', color:'#5AA9E6', tools:JSON.parse(JSON.stringify(TOOLS))};
+try{
+  const sv = JSON.parse(localStorage.getItem(BRUSH_KEY) || 'null');
+  if(sv && sv.tools){
+    if(sv.tool in TOOLS) B.tool = sv.tool;
+    if(sv.color) B.color = sv.color;
+    for(const k in TOOLS) Object.assign(B.tools[k], sv.tools[k] || {});
+  }
+}catch(e){}
+let INK = {};
+try{ INK = JSON.parse(localStorage.getItem(INK_KEY) || '{}') || {}; }catch(e){}
+const hist = {};                       /* per slide: {undo:[], redo:[]} — this session only */
+
+const $ = id => document.getElementById(id);
+const panel = $('inkPanel'), cursorEl = $('inkCursor'), drawBtn = $('drawBtn');
+$('inkColors').innerHTML = SWATCHES.map(c=>'<button type="button" data-color="'+c+'" style="background:'+c+'" title="'+c+'"></button>').join('') +
+  '<label class="ink-custom" title="Any colour"><input type="color" id="inkColor"></label>';
+
+/* committed layer (cv), a live layer for the stroke in progress, and a scratch
+   layer used once per stroke to composite it at an even opacity */
+const cv = document.createElement('canvas'); cv.className = 'inklayer';
+const ctx = cv.getContext('2d');
+const live = document.createElement('canvas'); live.className = 'inklayer live';
+const lctx = live.getContext('2d');
+const tmp = document.createElement('canvas'), tctx = tmp.getContext('2d');
+
+let slide = null, key = '', W = 0, H = 0, dpr = 1;
+let on = false, cur = null, sp = null, lastRaw = null;
+let lp = null, box = null;            /* last drawn live point [x,y,width,dist] and the live dirty box */
+
+const strokes = () => INK[key] || (INK[key] = []);
+const hst = () => hist[key] || (hist[key] = {undo:[], redo:[]});
+function saveInk(){
+  try{ localStorage.setItem(INK_KEY, JSON.stringify(INK)); }
+  catch(e){ console.warn('Drawing not saved: browser storage is full.'); }
+}
+function saveBrush(){ try{ localStorage.setItem(BRUSH_KEY, JSON.stringify(B)); }catch(e){} }
+
+/* ---------- geometry & painting ---------- */
+function measure(){
+  const wrap = slide.querySelector('.wrap');
+  const w = slide.clientWidth;
+  const h = Math.max(slide.clientHeight, wrap ? wrap.offsetTop + wrap.offsetHeight + 66 : slide.scrollHeight);
+  const r = Math.min(2, window.devicePixelRatio || 1);
+  if(w === W && h === H && r === dpr) return false;
+  W = w; H = h; dpr = r;
+  [cv, live, tmp].forEach(c=>{ c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); });
+  [cv, live].forEach(c=>{ c.style.width = W + 'px'; c.style.height = H + 'px'; });
+  return true;
+}
+
+/* how far the thin start/end of a tapered stroke reaches */
+const taperLen = (size, tp) => tp > 0 ? size*(1 + 14*tp) : size*.6;
+const taperW = t => Math.max(.07, Math.sin(Math.max(0, Math.min(1, t)) * Math.PI/2));
+
+/* tapered ribbon: a disc at every point plus a quad per segment.
+   Discs and quads are filled separately so opposite windings never punch holes. */
+function ribbon(c, pts, size, tp){
+  const n = pts.length;
+  const d = [0];
+  for(let i=1;i<n;i++) d[i] = d[i-1] + Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]);
+  const L = d[n-1];
+  if(n < 2 || L < .5){
+    const p = pts[0]; c.beginPath(); c.arc(p[0], p[1], Math.max(.5, size*p[2]*(tp ? .3 : .5)), 0, Math.PI*2); c.fill(); return;
+  }
+  const T = Math.min(L*.45, taperLen(size, tp));
+  const w = pts.map((p,i)=>size * p[2] * taperW(Math.min(d[i]/T, (L - d[i])/T)));
+  c.beginPath();
+  for(let i=0;i<n;i++){ const r = w[i]/2; c.moveTo(pts[i][0]+r, pts[i][1]); c.arc(pts[i][0], pts[i][1], r, 0, Math.PI*2); }
+  c.fill();
+  c.beginPath();
+  for(let i=1;i<n;i++) quad(c, pts[i-1], pts[i], w[i-1], w[i]);
+  c.fill();
+}
+function quad(c, a, b, wa, wb){
+  const dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx,dy) || 1;
+  const nx = -dy/len, ny = dx/len, ra = wa/2, rb = wb/2;
+  c.moveTo(a[0]+nx*ra, a[1]+ny*ra); c.lineTo(b[0]+nx*rb, b[1]+ny*rb);
+  c.lineTo(b[0]-nx*rb, b[1]-ny*rb); c.lineTo(a[0]-nx*ra, a[1]-ny*ra); c.closePath();
+}
+function line(c, pts, size){
+  c.lineWidth = size; c.lineCap = 'round'; c.lineJoin = 'round';
+  if(pts.length === 1){ c.beginPath(); c.arc(pts[0][0], pts[0][1], size/2, 0, Math.PI*2); c.fill(); return; }
+  c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+  for(let i=1;i<pts.length-1;i++){
+    const mx = (pts[i][0]+pts[i+1][0])/2, my = (pts[i][1]+pts[i+1][1])/2;
+    c.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+  }
+  const z = pts[pts.length-1]; c.lineTo(z[0], z[1]); c.stroke();
+}
+function shape(c, s, pts, size){
+  if(s.t === 'marker' || s.t === 'eraser') line(c, pts, size);
+  else ribbon(c, pts, size, s.t === 'pen' ? 0 : s.tp);
+}
+
+/* draw one finished stroke opaque on the scratch layer, then composite it once,
+   so opacity is even across the whole stroke (no darker overlaps) */
+function paint(dst, s){
+  const pts = s.p.map(q=>[q[0]*W, q[1]*W, q[2]]), size = Math.max(.5, s.s*W);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  pts.forEach(p=>{ x0 = Math.min(x0,p[0]); y0 = Math.min(y0,p[1]); x1 = Math.max(x1,p[0]); y1 = Math.max(y1,p[1]); });
+  const m = size + 2;
+  x0 = Math.max(0, Math.floor((x0-m)*dpr)); y0 = Math.max(0, Math.floor((y0-m)*dpr));
+  x1 = Math.min(tmp.width, Math.ceil((x1+m)*dpr)); y1 = Math.min(tmp.height, Math.ceil((y1+m)*dpr));
+  const bw = x1-x0, bh = y1-y0;
+  if(bw <= 0 || bh <= 0) return;
+  tctx.setTransform(1,0,0,1,0,0); tctx.clearRect(x0, y0, bw, bh);
+  tctx.setTransform(dpr,0,0,dpr,0,0);
+  tctx.fillStyle = tctx.strokeStyle = s.t === 'eraser' ? '#000' : s.c;
+  shape(tctx, s, pts, size);
+  dst.save(); dst.setTransform(1,0,0,1,0,0);
+  dst.globalAlpha = s.t === 'eraser' ? 1 : s.o;
+  dst.globalCompositeOperation = s.t === 'eraser' ? 'destination-out' : 'source-over';
+  dst.drawImage(tmp, x0, y0, bw, bh, x0, y0, bw, bh);
+  dst.restore();
+}
+function redrawAll(){
+  if(!slide) return;
+  ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0, 0, cv.width, cv.height);
+  strokes().forEach(s=>paint(ctx, s));
+  ui();
+}
+
+/* ---------- live stroke: only the newest segment is drawn per move ----------
+   Ink goes opaque onto the live layer and the layer's CSS opacity supplies the
+   stroke opacity, so nothing is ever redrawn from the start. The eraser cuts
+   straight into the committed layer. */
+function liveStart(s){
+  const c = s.t === 'eraser' ? ctx : lctx;
+  live.style.opacity = s.t === 'eraser' ? 1 : s.o;
+  c.setTransform(dpr,0,0,dpr,0,0);
+  c.globalCompositeOperation = s.t === 'eraser' ? 'destination-out' : 'source-over';
+  c.fillStyle = c.strokeStyle = s.t === 'eraser' ? '#000' : s.c;
+  c.lineCap = c.lineJoin = 'round';
+  lp = null; box = null;
+}
+function liveSeg(p){
+  const s = cur, size = Math.max(.5, s.s*W), c = s.t === 'eraser' ? ctx : lctx;
+  const dist = lp ? lp[3] + Math.hypot(p[0]-lp[0], p[1]-lp[1]) : 0;
+  const ribbonTool = s.t === 'taper' || s.t === 'pen';
+  const w = ribbonTool ? size * p[2] * taperW(dist / taperLen(size, s.t === 'pen' ? 0 : s.tp)) : size;
+  c.beginPath();
+  if(ribbonTool){
+    c.arc(p[0], p[1], w/2, 0, Math.PI*2); c.fill();
+    if(lp){ c.beginPath(); quad(c, lp, p, lp[2], w); c.fill(); }
+  }else{
+    c.lineWidth = size;
+    if(lp){ c.moveTo(lp[0], lp[1]); c.lineTo(p[0], p[1]); c.stroke(); }
+    else { c.arc(p[0], p[1], size/2, 0, Math.PI*2); c.fill(); }
+  }
+  lp = [p[0], p[1], w, dist];
+  const m = size + 2;
+  box = box ? [Math.min(box[0], p[0]-m), Math.min(box[1], p[1]-m), Math.max(box[2], p[0]+m), Math.max(box[3], p[1]+m)]
+            : [p[0]-m, p[1]-m, p[0]+m, p[1]+m];
+}
+function liveEnd(){
+  if(box){
+    lctx.setTransform(1,0,0,1,0,0);
+    lctx.clearRect(Math.floor(box[0]*dpr)-2, Math.floor(box[1]*dpr)-2, Math.ceil((box[2]-box[0])*dpr)+4, Math.ceil((box[3]-box[1])*dpr)+4);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  lp = box = null;
+}
+
+/* ---------- follow the active slide ---------- */
+const ro = new ResizeObserver(()=>{ if(slide && measure()) redrawAll(); });
+function attach(s){
+  if(!s || s === slide) return;
+  if(cur) finish();
+  slide = s; key = s.dataset.title || String([...document.querySelectorAll('.slide')].indexOf(s));
+  s.appendChild(cv); s.appendChild(live);
+  W = H = 0; measure(); redrawAll();
+  ro.disconnect(); ro.observe(s); const wrap = s.querySelector('.wrap'); if(wrap) ro.observe(wrap);
+}
+const mo = new MutationObserver(()=>attach(document.querySelector('.slide.on')));
+document.querySelectorAll('.slide').forEach(s=>mo.observe(s, {attributes:true, attributeFilter:['class']}));
+attach(document.querySelector('.slide.on'));
+
+/* ---------- pointer input ---------- */
+const r4 = v => Math.round(v*1e4)/1e4;
+function rawPt(e){
+  const r = cv.getBoundingClientRect();
+  const pr = e.pointerType === 'pen' ? .15 + .85*(e.pressure || .5) : 1;
+  return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * W / r.width, pr];
+}
+function push(p){
+  const z = cur.p[cur.p.length-1];
+  if(z && Math.hypot(p[0] - z[0]*W, p[1] - z[1]*W) < .8) return;
+  cur.p.push([r4(p[0]/W), r4(p[1]/W), r4(p[2])]);
+  liveSeg(p);
+}
+function follow(q){
+  const T = B.tools[cur.t];
+  const a = Math.pow((T.stab || 0)/100, .6) * .9;           /* 0 = raw, 100 = very smooth */
+  sp = [sp[0] + (q[0]-sp[0])*(1-a), sp[1] + (q[1]-sp[1])*(1-a), sp[2] + (q[2]-sp[2])*(1-a)];
+  push(sp);
+}
+function finish(){
+  if(!cur) return;
+  if(lastRaw){                                                /* let the smoothed tip catch up to the pen */
+    for(let k=1;k<=4;k++){ const t = k/4; push([sp[0] + (lastRaw[0]-sp[0])*t, sp[1] + (lastRaw[1]-sp[1])*t, sp[2]]); }
+  }
+  lastRaw = null;
+  const s = cur; cur = null;
+  liveEnd();
+  const h = hst(); h.undo.push(strokes().slice()); if(h.undo.length > 100) h.undo.shift(); h.redo.length = 0;
+  strokes().push(s);
+  if(s.t !== 'eraser') paint(ctx, s);                         /* the eraser already cut the committed layer */
+  saveInk(); ui();
+}
+
+cv.addEventListener('pointerdown', e=>{
+  if(!on || e.button > 0) return;
+  e.preventDefault(); cv.setPointerCapture(e.pointerId);
+  const T = B.tools[B.tool];
+  cur = {t:B.tool, c:B.color, o:(T.opacity ?? 100)/100, s:r4(T.size/W), tp:(T.taper ?? 0)/100, p:[]};
+  liveStart(cur);
+  sp = lastRaw = rawPt(e); push(sp);
+});
+cv.addEventListener('pointermove', e=>{
+  moveCursor(e);
+  if(!cur) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  (evs.length ? evs : [e]).forEach(ev=>{ lastRaw = rawPt(ev); follow(lastRaw); });
+});
+['pointerup','pointercancel'].forEach(t=>cv.addEventListener(t, ()=>finish()));
+cv.addEventListener('pointerleave', ()=>{ cursorEl.style.display = 'none'; });
+/* keep finger strokes from turning into slide swipes */
+['touchstart','touchend'].forEach(t=>cv.addEventListener(t, e=>{ if(on) e.stopPropagation(); }, {passive:true}));
+
+let cursorSize = 0;
+function moveCursor(e){
+  if(!on || e.pointerType === 'touch'){ cursorEl.style.display = 'none'; return; }
+  const sz = Math.max(4, B.tools[B.tool].size);
+  if(sz !== cursorSize){ cursorSize = sz; cursorEl.style.width = cursorEl.style.height = sz + 'px'; }
+  cursorEl.style.display = 'block';
+  cursorEl.style.transform = 'translate(' + e.clientX + 'px,' + e.clientY + 'px) translate(-50%,-50%)';
+}
+
+/* ---------- history ---------- */
+function undo(){ const h = hst(); if(!h.undo.length) return; h.redo.push(strokes().slice()); INK[key] = h.undo.pop(); redrawAll(); saveInk(); }
+function redo(){ const h = hst(); if(!h.redo.length) return; h.undo.push(strokes().slice()); INK[key] = h.redo.pop(); redrawAll(); saveInk(); }
+function clearSlide(){
+  if(!strokes().length) return;
+  const h = hst(); h.undo.push(strokes().slice()); h.redo.length = 0;
+  INK[key] = []; redrawAll(); saveInk();
+}
+
+/* ---------- palette UI ---------- */
+
+function ui(){
+  const T = B.tools[B.tool];
+  document.querySelectorAll('#inkTools [data-tool]').forEach(b=>b.classList.toggle('on', b.dataset.tool === B.tool));
+  document.querySelectorAll('#inkColors [data-color]').forEach(b=>b.classList.toggle('on', b.dataset.color.toLowerCase() === B.color.toLowerCase()));
+  $('inkColor').value = B.color;
+  ['size','opacity','stab','taper'].forEach(k=>{
+    const row = panel.querySelector('[data-row="'+k+'"]');
+    row.hidden = !(k in T);
+    if(k in T){
+      row.querySelector('input').value = T[k];
+      row.querySelector('[data-val]').textContent = k === 'opacity' ? T[k] + '%' : T[k];
+    }
+  });
+  panel.querySelector('[data-row="color"]').hidden = B.tool === 'eraser';
+  const h = hst();
+  $('inkUndo').disabled = !h.undo.length; $('inkRedo').disabled = !h.redo.length;
+  $('inkClear').disabled = !strokes().length;
+  preview();
+}
+
+/* brush preview strip, like the stroke sample in Clip Studio's tool property */
+function preview(){
+  const pv = $('inkPreview'), r = Math.min(2, window.devicePixelRatio || 1);
+  const w = pv.clientWidth || 212, h = pv.clientHeight || 46;
+  pv.width = w*r; pv.height = h*r;
+  const c = pv.getContext('2d'); c.setTransform(r,0,0,r,0,0); c.clearRect(0,0,w,h);
+  const T = B.tools[B.tool], s = {t:B.tool, tp:(T.taper ?? 0)/100};
+  const pts = [];
+  for(let i=0;i<=60;i++){ const t = i/60; pts.push([12 + t*(w-24), h/2 + Math.sin(t*Math.PI*2)*(h/2-12)*-1, 1]); }
+  c.fillStyle = c.strokeStyle = B.tool === 'eraser' ? '#9AA3B5' : B.color;
+  pv.style.opacity = B.tool === 'eraser' ? .6 : (T.opacity ?? 100)/100;
+  shape(c, s, pts, Math.min(T.size, h-10), false);
+}
+
+$('inkTools').addEventListener('click', e=>{
+  const b = e.target.closest('[data-tool]'); if(!b) return;
+  B.tool = b.dataset.tool; saveBrush(); ui();
+});
+$('inkColors').addEventListener('click', e=>{
+  const b = e.target.closest('[data-color]'); if(!b) return;
+  B.color = b.dataset.color; if(B.tool === 'eraser') B.tool = 'taper'; saveBrush(); ui();
+});
+$('inkColor').addEventListener('input', e=>{ B.color = e.target.value; saveBrush(); ui(); });
+panel.querySelectorAll('[data-set]').forEach(inp=>inp.addEventListener('input', ()=>{
+  B.tools[B.tool][inp.dataset.set] = +inp.value; saveBrush(); ui();
+}));
+$('inkUndo').addEventListener('click', undo);
+$('inkRedo').addEventListener('click', redo);
+$('inkClear').addEventListener('click', clearSlide);
+$('inkMin').addEventListener('click', ()=>{ panel.classList.toggle('min'); $('inkMin').textContent = panel.classList.contains('min') ? '+' : '–'; });
+$('inkClose').addEventListener('click', ()=>toggle(false));
+
+function toggle(force){
+  on = force ?? !on;
+  if(!on && cur) finish();
+  document.body.classList.toggle('inking', on);
+  panel.hidden = !on;
+  drawBtn.classList.toggle('on', on);
+  if(!on) cursorEl.style.display = 'none';
+  if(on) ui();
+}
+drawBtn.addEventListener('click', ()=>toggle());
+
+addEventListener('keydown', e=>{
+  if(e.target.matches('input,textarea,select')) return;
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if(mod && k === 'z'){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if(mod && k === 'y'){ e.preventDefault(); redo(); }
+  else if(!mod && !e.altKey && k === 'd'){ toggle(); }
+  else if(k === 'escape' && on){ toggle(false); }
+});
+ui();
+})();
+}
 
 </script>
 </body>
