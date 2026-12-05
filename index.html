@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="deck.css?v=7">
+<link rel="stylesheet" href="deck.css?v=9">
 </head>
 <body>
 
@@ -795,6 +795,112 @@
   </div>
 </section>
 
+<!-- ═══════════ DYNAMIC IP vs PPPoE ═══════════ -->
+<section class="slide" data-title="Dynamic vs PPPoE">
+  <div class="wrap">
+    <span class="eyebrow">Access layer · How clients get addressed</span>
+    <h2>Dynamic IP or PPPoE?</h2>
+    <p class="sub">Both hand a client an address. One of them also opens a <b style="color:var(--text)">session per user</b>, wraps every packet in its own header, and charges your CPU for the privilege. Watch the same traffic go through each.</p>
+
+    <div class="simwrap">
+      <div class="simcard on-good">
+        <div class="cardhead" style="justify-content:space-between">
+          <div style="display:flex;align-items:center;gap:9px"><img class="icn mono" src="assets/check.png" alt=""><h3>Dynamic IP — DHCP</h3></div>
+          <span class="pill good">Fast path</span>
+        </div>
+        <canvas id="pppDhcp"></canvas>
+        <div class="readout">
+          <div><div class="v" id="dhcpMtu" style="color:var(--good)">1500 B</div><div class="k">Payload per packet</div></div>
+          <div><div class="v" id="dhcpCpu" style="color:var(--good)">—</div><div class="k">Router CPU</div></div>
+          <div><div class="v" id="dhcpRam" style="color:var(--good)">—</div><div class="k">RAM for sessions</div></div>
+        </div>
+        <ul class="clean yes" style="margin-top:8px">
+          <li>Packet is routed and forwarded — nothing is added or removed</li>
+          <li>Hardware offload / fast path stays <b>on</b></li>
+          <li>State is a lease table: one line per client</li>
+        </ul>
+      </div>
+      <div class="simcard on-bad">
+        <div class="cardhead" style="justify-content:space-between">
+          <div style="display:flex;align-items:center;gap:9px"><img class="icn mono" src="assets/padlock.png" alt=""><h3>PPPoE — server &amp; accounts</h3></div>
+          <span class="pill warn">Per-packet work</span>
+        </div>
+        <canvas id="pppPppoe"></canvas>
+        <div class="readout">
+          <div><div class="v" id="ppMtu" style="color:var(--warn)">1492 B</div><div class="k">Payload per packet</div></div>
+          <div><div class="v" id="ppCpu" style="color:var(--warn)">—</div><div class="k">Router CPU</div></div>
+          <div><div class="v" id="ppRam" style="color:var(--warn)">—</div><div class="k">RAM for sessions</div></div>
+        </div>
+        <ul class="clean warn" style="margin-top:8px">
+          <li>Every packet is <b>wrapped on the way out, unwrapped on the way in</b></li>
+          <li>Fast path is commonly disabled on PPPoE — MikroTik turns FastTrack off by default</li>
+          <li>Each account holds a virtual interface, an auth session and its own queue</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="legend">
+      <span><i style="background:var(--accent-2)"></i>Payload — the data the customer actually wanted</span>
+      <span><i style="background:var(--warn)"></i>PPPoE header — 8 bytes added to every single packet</span>
+      <div class="spacer"></div>
+      <label class="ppl"><span>Active users</span>
+        <input type="range" id="ppUsers" min="10" max="400" step="10" value="120">
+        <b id="ppUsersVal">120</b></label>
+      <button class="btn" id="ppToggle" style="height:28px"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg><span id="ppToggleLabel">Pause</span></button>
+    </div>
+    <div class="note" style="margin-top:10px"><b>About those two numbers:</b> the CPU and RAM readouts are an <b>illustrative model</b> that scales with the user count — they are not a benchmark of your hardware. The shape is what matters: DHCP stays flat as users grow, PPPoE climbs, because PPPoE's cost is <i>per session and per packet</i> while DHCP's is per lease.</div>
+
+    <h3 style="margin:20px 0 10px;font-size:17px">Side by side</h3>
+    <div class="card" style="padding:6px 10px">
+      <table>
+        <thead><tr><th>Feature</th><th>Dynamic IP (DHCP)</th><th>PPPoE (server &amp; accounts)</th></tr></thead>
+        <tbody>
+          <tr><td><b>CPU usage</b></td>
+              <td><span class="pill good">Very low</span> Packets pass through standard routing with minimal processing. Usually eligible for hardware offload.</td>
+              <td><span class="pill warn">Moderate to high</span> Every packet is encapsulated and decapsulated, and per-user queues add more.</td></tr>
+          <tr><td><b>RAM usage</b></td>
+              <td><b>Minimal.</b> A lightweight IP lease table.</td>
+              <td><b>Higher.</b> Each active user creates a virtual interface, an authentication session and a bandwidth queue in memory.</td></tr>
+          <tr><td><b>Hardware offload</b></td>
+              <td>Usually <b>supported</b> — the fast path does the forwarding.</td>
+              <td>Often <b>disabled or limited</b>, depending on brand and model. MikroTik disables FastTrack on PPPoE by default.</td></tr>
+          <tr><td><b>Speed / MTU</b></td>
+              <td><b>Full 1500-byte MTU</b> — zero tunnelling overhead.</td>
+              <td><b>1492-byte MTU.</b> 8 bytes of header on every packet, so slightly more packets carry the same data — about <b>0.5 %</b> of raw throughput, plus whatever losing the fast path costs.</td></tr>
+          <tr><td><b>User control</b></td>
+              <td><span class="pill bad">Basic</span> Hard to isolate a single user, cut one off, or give one a different speed.</td>
+              <td><span class="pill good">Advanced</span> Username and password per customer, per-account speed limits, remote disconnect, and billing systems plug straight in.</td></tr>
+          <tr><td><b>Troubleshooting</b></td>
+              <td>MAC and lease. Identifying <i>who</i> is a mapping exercise.</td>
+              <td>The session <b>is</b> the identity — a username in the log, with connect and disconnect times.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid g2" style="margin-top:14px">
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/padlock.png" alt=""><h3>The security-guard analogy</h3></div>
+        <p class="sub" style="font-size:13.2px;margin:0 0 8px"><b style="color:var(--text)">PPPoE is a guard checking every customer's bag on the way in and out.</b> That is exactly what it is for, and exactly what it costs.</p>
+        <ul class="clean">
+          <li>You learn <b>who</b> every person is, and you can turn one away by name</li>
+          <li>The queue at the door is longer, and the guard needs paying — that is the CPU</li>
+          <li>If you only ever needed to know <i>which room</i> someone is in, you already have walls — that is what the VLANs are</li>
+        </ul>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/crown.png" alt=""><h3>The verdict for these two sites</h3></div>
+        <p class="sub" style="font-size:13.2px;margin:0 0 8px"><b style="color:var(--text)">Dynamic IP is the right call here, and both sites already run it.</b></p>
+        <ul class="clean yes">
+          <li><b>VLANs already isolate</b> the groups PPPoE would separate — the walls exist</li>
+          <li><b>FQ-CoDel already shapes</b> fairly per flow, so per-account queues add nothing a piso Wi-Fi site needs</li>
+          <li>The GL-AX1800 shapes in software and is <b>already CPU-bound</b>; a PPPoE server competes for the same cycles and lowers the shaped ceiling</li>
+          <li>Billing is handled by the coin slot and the LPB dashboard, not by a RADIUS account</li>
+        </ul>
+        <div class="note good" style="margin-top:10px"><b>When that flips:</b> the day you sell named subscriptions to individual households — a monthly bill, a login, "cut off account 214 tonight" — PPPoE stops being overhead and starts being the product. Until then it is a guard checking bags at a door with no lock on the other side.</div>
+      </div>
+    </div>
+    <div class="speaker"><b>Speaker note</b>Let the two lanes run while you talk. The orange caps on the right lane are the whole story — same line, same customer, but 8 bytes of ceremony on every packet and the fast path switched off. Then land the verdict: PPPoE is not worse, it is for a different business. Ours is coin-operated, so we do not need the guard.</div>
+  </div>
+</section>
+
 <!-- ═══════════ DUAL WAN — THE TRAP ═══════════ -->
 <section class="slide" data-title="Dual WAN — the trap">
   <div class="wrap">
@@ -927,6 +1033,77 @@
   </div>
 </section>
 
+<!-- ═══════════ FAILOVER TIMING ═══════════ -->
+<section class="slide" data-title="Failover timing">
+  <div class="wrap">
+    <span class="eyebrow">Pillar 04 · Option 2, continued</span>
+    <h2>One lost ping is not an outage</h2>
+    <p class="sub">A failover is an <b style="color:var(--text)">IP change</b> — every session on that group drops. So the switch must be <b>slow to trigger and slower to undo</b>. A line that flaps every few minutes is worse than a line that is simply down.</p>
+
+    <div class="card">
+      <div class="fotl" id="foTimeline"></div>
+      <div class="flowkey" style="margin-top:4px">
+        <span style="color:var(--good)"><i style="background:var(--good)"></i>ISP A healthy — traffic stays on A</span>
+        <span style="color:var(--warn)"><i style="background:var(--warn)"></i>Counting, not switching</span>
+        <span style="color:var(--bad)"><i style="background:var(--bad)"></i>On ISP B</span>
+      </div>
+    </div>
+
+    <div class="grid g3" style="margin-top:14px">
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/stopwatch.png" alt=""><h3>Going down — wait it out</h3></div>
+        <ul class="clean warn">
+          <li><b>Probe every 5 s</b> against a real internet target, not the ISP's own gateway — that gateway answers happily while the upstream is dead</li>
+          <li>A miss starts a <b>counter</b>, it does not trigger anything</li>
+          <li>Only <b>continuous</b> failure past the threshold counts as down. At 5 s probes, <b>60 misses ≈ 5 minutes</b>, <b>120 ≈ 10 minutes</b></li>
+          <li>One dropped ping, a 30-second reboot, a brief rain fade — none of these move anybody</li>
+        </ul>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/check.png" alt=""><h3>Coming back — prove it first</h3></div>
+        <ul class="clean yes">
+          <li>ISP A returning is <b>not</b> a reason to move back</li>
+          <li>It must stay clean for a <b>settle window</b> — 10 to 15 minutes of unbroken probes</li>
+          <li>A line that is half-dead flaps up and down; the settle window is what refuses to chase it</li>
+          <li>Moving back is another IP change, so it is worth doing <b>once</b>, not six times an hour</li>
+        </ul>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/warning.png" alt=""><h3>What flapping costs</h3></div>
+        <ul class="clean no">
+          <li>Every flip logs out banking and e-wallet sessions</li>
+          <li>Games and calls drop on <b>each</b> flip, not just the first</li>
+          <li>You recreate the exact load-balancing problem from two slides back — <b>by accident</b>, on a timer</li>
+          <li>Clients report "the internet keeps cutting", and the logs show both lines up</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="split" style="margin-top:14px">
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/gear.png" alt=""><h3>Where the numbers live in pfSense</h3></div>
+        <p class="sub" style="font-size:13.2px;margin:0 0 8px">Gateway monitoring is <code>dpinger</code>, under <b>System → Routing → Gateways</b>. The down decision comes from three fields together:</p>
+        <table>
+          <thead><tr><th>Field</th><th>Suggested</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><b>Monitor IP</b></td><td class="mono">1.1.1.1 / 8.8.8.8</td><td>A target past the ISP, so a dead upstream actually reads as dead</td></tr>
+            <tr><td><b>Probe Interval</b></td><td class="mono">5000 ms</td><td>One probe every 5 seconds</td></tr>
+            <tr><td><b>Loss Interval</b></td><td class="mono">600000 ms</td><td>How long loss must persist before the gateway is called down — 10 min</td></tr>
+            <tr><td><b>Time Period</b></td><td class="mono">900000 ms</td><td>The averaging window. Long on purpose: a flapping line never averages clean, so it is not trusted back quickly</td></tr>
+            <tr><td><b>Alert Interval</b></td><td class="mono">60000 ms</td><td>How often the state may change at all</td></tr>
+          </tbody>
+        </table>
+        <div class="note" style="margin-top:8px"><b>Honest note:</b> pfSense has no separate "wait N minutes before failing back" box. The settle behaviour comes from the <b>Time Period</b> averaging window — set it longer than the Loss Interval and a line that keeps dipping never looks healthy enough to win traffic back. If you need a hard failback delay, that is a script on the gateway-up event, not a checkbox.</div>
+      </div>
+      <div>
+        <div class="card"><div class="cardhead"><img class="icn mono" src="assets/crown.png" alt=""><h3>The rule</h3></div>
+          <p class="sub" style="font-size:13.2px;margin:0"><b style="color:var(--text)">Fail over for an outage, never for a hiccup.</b> If the question is "has ISP A been unusable for ten minutes?", the answer is worth an IP change. If the question is "did one ping miss?", the answer is worth nothing at all.</p>
+        </div>
+        <div class="card" style="margin-top:14px"><div class="cardhead"><img class="icn mono" src="assets/info.png" alt=""><h3>Same idea on the GL-AX1800</h3></div>
+          <p class="sub" style="font-size:13.2px;margin:0">The budget tier runs OpenWrt underneath, where the equivalent is <code>mwan3</code>: <span class="mono">reliability</span>, <span class="mono">count</span>, <span class="mono">interval</span>, and the <span class="mono">up</span> / <span class="mono">down</span> thresholds per track IP. The arithmetic is identical — interval × down = how long a line must be gone, interval × up = how long it must behave before it is trusted again.</p>
+        </div>
+      </div>
+    </div>
+    <div class="speaker"><b>Speaker note</b>This is the slide that stops someone "helpfully" setting the timers to 3 seconds because it sounds more responsive. Say it plainly: a fast failover is a feature that logs your customers out of GCash every time it rains.</div>
+  </div>
+</section>
+
 <!-- ═══════════ TYPICAL SETUP ═══════════ -->
 <section class="slide" data-title="Typical setup">
   <div class="wrap">
@@ -980,6 +1157,176 @@
       </div>
     </div>
     <div class="speaker"><b>Speaker note</b>This is the slide where the listener recognises their own network. Don’t rush it. Let them say “that’s exactly our setup” out loud.</div>
+  </div>
+</section>
+
+<!-- ═══════════ STACKED NAT ═══════════ -->
+<section class="slide" data-title="Stacked NAT">
+  <div class="wrap">
+    <span class="eyebrow">The Alternative · What those badges cost</span>
+    <h2>What stacked NAT actually does to a packet</h2>
+    <p class="sub">The previous slide counted <b style="color:var(--bad)">four</b> NAT layers. Here is one packet making one round trip through them. Watch the <b style="color:var(--text)">return address</b> get overwritten at every hop — and remember the reply has to find its way back through all of it.</p>
+
+    <div class="card">
+      <div class="natwrap"><canvas id="natCv"></canvas></div>
+      <div class="legend" style="margin-top:6px">
+        <span><i style="background:var(--accent-2)"></i>The packet</span>
+        <span><i style="background:var(--bad)"></i>A NAT you own</span>
+        <span><i style="background:var(--dim)"></i>Carrier CGNAT — you cannot see or configure this one</span>
+        <div class="spacer"></div>
+        <label class="ppl"><span>Clients</span>
+          <input type="range" id="natClients" min="1" max="4" step="1" value="3">
+          <b id="natClientsVal">3</b></label>
+        <button class="btn" id="natSpeed" style="height:28px" title="Playback speed"><svg viewBox="0 0 24 24"><path d="M3 4l9 8-9 8zM13 4l9 8-9 8z"/></svg><span id="natSpeedLabel">1×</span></button>
+        <button class="btn" id="natStep" style="height:28px" title="Advance one hop"><svg viewBox="0 0 24 24"><path d="M4 4l11 8-11 8zM17 4h3v16h-3z"/></svg><span>Step</span></button>
+        <button class="btn" id="natToggle" style="height:28px"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg><span id="natToggleLabel">Pause</span></button>
+      </div>
+      <div class="readout" style="margin-top:10px">
+        <div><div class="v" id="natRw" style="color:var(--bad)">0</div><div class="k">Address rewrites · lead client, one round trip</div></div>
+        <div><div class="v" id="natEntries" style="color:var(--warn)">0</div><div class="k">State entries open · all clients</div></div>
+        <div><div class="v" id="natLayers" style="color:var(--bad)">5</div><div class="k">Translation layers · 4 yours + 1 carrier</div></div>
+      </div>
+      <p class="sub" style="font-size:12.6px;margin:10px 0 0">Add clients with the slider and watch the <b>table:</b> counts climb together. Notice what every layer writes: the <b>same outside address for all of them</b>, told apart only by a port number it made up. That is the moment per-client identity is lost — and it happens four times before the carrier even sees you.</p>
+    </div>
+
+    <div class="grid g3" style="margin-top:14px">
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/padlock.png" alt=""><h3>Nothing can reach in</h3></div>
+        <ul class="clean no">
+          <li>A port forward has to be configured on <b>every single layer</b>, in the right order, or the chain breaks silently</li>
+          <li>The top layer is the <b>carrier's CGNAT</b> — you have no login for it, so the chain can never be completed</li>
+          <li>That is why the CCTV app works on Wi-Fi at home and dies on mobile data</li>
+          <li>No remote console either: every fix becomes a site visit</li>
+        </ul>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/fire.png" alt=""><h3>Peer-to-peer gives up</h3></div>
+        <ul class="clean no">
+          <li>Games and calls try to connect two players <b>directly</b>. Each NAT hands out a different outside port, so neither side can predict the other's address</li>
+          <li>Consoles report this as <b>Strict / Type 3 NAT</b>, and party chat and matchmaking degrade</li>
+          <li>UPnP only ever talks to the <b>first</b> router it finds — the other three never hear about it</li>
+          <li>The fallback is a <b>relay server</b>: your traffic takes a detour through a third country, and the ping doubles</li>
+        </ul>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/stopwatch.png" alt=""><h3>The tables fill up</h3></div>
+        <ul class="clean no">
+          <li>Every layer keeps its own <b>translation table</b> — one entry per connection, per layer</li>
+          <li>One phone with forty tabs open is hundreds of entries, <b>multiplied by four</b></li>
+          <li>A cheap router's table is small. When it fills, new connections simply fail while old ones keep working — which is why it feels like "some sites are down"</li>
+          <li><b>"It fixes itself if I reboot"</b> is the table being emptied. That is the whole mechanism</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="grid g2" style="margin-top:14px">
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/warning.png" alt=""><h3>The quieter failures</h3></div>
+        <ul class="clean warn">
+          <li><b>Shortest timeout wins.</b> Each layer forgets an idle connection on its own schedule. The most impatient one decides when your SSH session, game lobby or CCTV stream silently dies</li>
+          <li><b>Shared public IP.</b> Under CGNAT you share an address with strangers. Their behaviour earns <i>you</i> the CAPTCHAs, the rate limits and the occasional ban</li>
+          <li><b>Hairpin fails.</b> Reaching your own public address from inside the network usually breaks — the loopback slide earlier in this deck is this same problem</li>
+          <li><b>SIP ALG.</b> Routers "helpfully" rewrite VoIP packets as they translate. Four layers means four chances to mangle a call</li>
+          <li><b>No identity.</b> By the top of the stack every client looks like one address, so nobody can prove whose traffic caused the outage</li>
+        </ul>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/check.png" alt=""><h3>What one NAT changes</h3></div>
+        <p class="sub" style="font-size:13.2px;margin:0 0 8px">Site 1 does this whole journey in <b style="color:var(--good)">one</b> translation, and Site 2 in two. Same internet, same clients.</p>
+        <ul class="clean yes">
+          <li><b>One table</b> on hardware built for it, instead of four on hardware that is not</li>
+          <li><b>One rewrite each way</b>, so there is nothing to desynchronise</li>
+          <li><b>A real public IP</b>, so a port forward is one rule in one place and inbound actually works</li>
+          <li><b>P2P succeeds directly</b> — no relay detour, so the ping is the line's ping</li>
+          <li><b>One timeout</b> you set yourself, so long-lived sessions stay up</li>
+          <li><b>Identity survives</b>: the VLAN and the lease say exactly who did what</li>
+        </ul>
+        <div class="note good" style="margin-top:10px"><b>Worth saying out loud:</b> none of the failures on the left are bandwidth problems. Every one of them survives a plan upgrade, which is exactly why upgrading the plan never fixed them.</div>
+      </div>
+    </div>
+    <div class="speaker"><b>Speaker note</b>Let one full round trip play before you talk — the address changing five times does the work. Then the line that lands it: "the reply has to find its way back through every one of those tables, in reverse, before anyone's video un-freezes." Finish on the right-hand card: one NAT is not a luxury, it is what makes everything else possible.</div>
+  </div>
+</section>
+
+<!-- ═══════════ PPPoE + STACKED NAT ═══════════ -->
+<section class="slide" data-title="PPPoE + stacked NAT">
+  <div class="wrap">
+    <span class="eyebrow">The Alternative · Both problems at once</span>
+    <h2>PPPoE server <span style="color:var(--dim)">+</span> stacked NAT</h2>
+    <p class="sub">This is the chain a lot of resold lines actually run: the ISP modem authenticates with <b>PPPoE</b>, somebody mid-chain runs <b>their own PPPoE server</b> to meter downstream routers, and every box in between is doing <b>NAT</b>. Two encapsulations, five translations. Watch what happens to the room left for your data.</p>
+
+    <div class="card">
+      <div class="natwrap"><canvas id="pnCv"></canvas></div>
+      <div class="legend" style="margin-top:6px">
+        <span><i style="background:var(--accent-2)"></i>Your actual data (payload)</span>
+        <span><i style="background:var(--warn)"></i>PPPoE header — 8 bytes, added and stripped</span>
+        <span><i style="background:var(--bad)"></i>A NAT translation</span>
+        <div class="spacer"></div>
+        <label class="ppl"><span>Clients</span>
+          <input type="range" id="pnClients" min="1" max="3" step="1" value="2">
+          <b id="pnClientsVal">2</b></label>
+        <button class="btn" id="pnSpeed" style="height:28px" title="Playback speed"><svg viewBox="0 0 24 24"><path d="M3 4l9 8-9 8zM13 4l9 8-9 8z"/></svg><span id="pnSpeedLabel">1×</span></button>
+        <button class="btn" id="pnStep" style="height:28px" title="Advance one hop"><svg viewBox="0 0 24 24"><path d="M4 4l11 8-11 8zM17 4h3v16h-3z"/></svg><span>Step</span></button>
+        <button class="btn" id="pnToggle" style="height:28px"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg><span id="pnToggleLabel">Pause</span></button>
+      </div>
+      <div class="readout" style="margin-top:10px">
+        <div><div class="v" id="pnMtu" style="color:var(--warn)">1500</div><div class="k">Bytes of payload room left</div></div>
+        <div><div class="v" id="pnEnc" style="color:var(--warn)">0</div><div class="k">PPPoE encapsulation hops</div></div>
+        <div><div class="v" id="pnNat" style="color:var(--bad)">0</div><div class="k">NAT translations outbound</div></div>
+        <div><div class="v" style="color:var(--bad)">2</div><div class="k">Boxes that must clamp MSS</div></div>
+      </div>
+      <p class="sub" style="font-size:12.6px;margin:10px 0 0">The grey frame stays the same width the whole way across — that is the wire, and it never gets bigger. Each PPPoE hop takes 8 bytes of it for its own header, <b>permanently</b>, even after the header is stripped further up. That is why the blue bar never grows back.</p>
+    </div>
+
+    <div class="grid g3" style="margin-top:14px">
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/warning.png" alt=""><h3>The MTU black hole</h3></div>
+        <ul class="clean no">
+          <li>Plain ethernet carries <b>1500</b> bytes. One PPPoE hop leaves <b>1492</b>. Two leaves <b>1484</b></li>
+          <li>The <b>smallest number anywhere on the path wins</b>, and nothing tells the client what it is</li>
+          <li>Discovering it depends on <b>ICMP "too big"</b> replies — which NAT layers and cheap firewalls routinely drop</li>
+          <li>The result is the classic complaint: <b>small pages load, big ones hang</b>. Speed tests pass. Uploads, TLS handshakes and file transfers stall at 0%</li>
+          <li>Bandwidth is irrelevant here. A faster plan changes nothing</li>
+        </ul>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/gear.png" alt=""><h3>Four places to get it wrong</h3></div>
+        <ul class="clean warn">
+          <li>The fix is <b>MSS clamping</b>: the router tells both ends to use smaller segments up front, instead of hoping ICMP gets through</li>
+          <li>It has to be set on <b>the box that owns the PPPoE session</b> — and there are two of those here</li>
+          <li>Set it on the wrong layer and it does nothing. Set it too low and you waste capacity on every packet</li>
+          <li>Each NAT layer is another place that can quietly drop the ICMP that would have told you</li>
+          <li>Nobody owns all four boxes, so nobody can verify the chain end to end</li>
+        </ul>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/lightning.png" alt=""><h3>The CPU bill compounds</h3></div>
+        <ul class="clean no">
+          <li>Most cheap routers run <b>hardware offload</b> — the fast path that moves packets without touching the CPU</li>
+          <li><b>PPPoE usually disables it.</b> On MikroTik that is FastTrack off; on consumer gear it is simply slower</li>
+          <li>So the traffic is software-forwarded <b>and</b> state-tracked by NAT, on <b>every</b> box in the chain</li>
+          <li>Two boxes doing encapsulation plus five doing translation means the slowest device in the chain sets everybody's ceiling</li>
+          <li>It shows up as latency under load, not as a lower speed-test number — which is why it gets blamed on the ISP</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="grid g2" style="margin-top:14px">
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/multi-star.png" alt=""><h3>What this chain costs you operationally</h3></div>
+        <ul class="clean warn">
+          <li><b>One session drop takes out everything below it.</b> A PPPoE session is a login. When it re-dials, every client under that box loses internet at the same moment — seconds if you are lucky, minutes if you are not</li>
+          <li><b>Two re-auth points</b> instead of zero. Either one can flap on its own schedule, and the symptom is identical from the client side</li>
+          <li><b>Accounting lies.</b> The PPPoE server sees one session per downstream router. The NAT above it already erased which client did what, so per-user billing or limiting is guesswork</li>
+          <li><b>Every complaint is a four-box investigation</b>: four NAT tables plus two session logs, on hardware owned by different people</li>
+          <li><b>Nothing can reach in.</b> Every problem from the stacked-NAT slide is still here, unchanged — this slide only adds the MTU and CPU bill on top</li>
+        </ul>
+        <div class="note warn" style="margin-top:10px"><b>Be fair about it:</b> PPPoE itself is not bad engineering. It is how an ISP authenticates a subscriber, and on one capable router it costs you 8 bytes and very little else. The damage here comes from <b>stacking</b> it — two sessions and five translations on gear that was never meant to carry either.</div>
+      </div>
+      <div class="card"><div class="cardhead"><img class="icn mono" src="assets/check.png" alt=""><h3>What my build does instead</h3></div>
+        <ul class="clean yes">
+          <li><b>Dynamic IP on both lines</b>, so there is no PPPoE session anywhere in the path and the MTU stays <b>1500</b> end to end</li>
+          <li><b>One NAT</b> at pfSense, so there is one state table and one timeout, both mine</li>
+          <li><b>No MSS clamping needed</b> — there is nothing taking bytes off the top, so there is nothing to compensate for</li>
+          <li><b>Hardware offload stays available</b>, and the CPU budget goes to FQ-CoDel, where it actually buys lower latency</li>
+          <li><b>VLANs separate the clients</b>, not extra routers — so identity survives all the way to the edge and per-client limits are real</li>
+          <li><b>One box to look at</b> when something breaks, with logs I own</li>
+        </ul>
+        <div class="note good" style="margin-top:10px"><b>If an ISP requires PPPoE:</b> that is fine — terminate it <b>once</b>, on pfSense, clamp MSS there, and accept the 1492. One session on capable hardware is a footnote. The problem was never PPPoE. It was PPPoE <i>times two</i>, on top of NAT <i>times five</i>.</div>
+      </div>
+    </div>
+    <div class="speaker"><b>Speaker note</b>Let the bar shrink twice before you say anything — people see the grey frame staying the same and the blue shrinking, and they get it without the byte counts. Then the line that lands: "the plan says 1500, the line delivers 1484, and nothing in the chain tells your laptop that." Close on the right-hand card, and be fair to PPPoE out loud — it buys credibility for everything else in the deck.</div>
   </div>
 </section>
 
@@ -1339,6 +1686,6 @@
 
 </main>
 
-<script src="deck.js?v=7"></script>
+<script src="deck.js?v=9"></script>
 </body>
 </html>

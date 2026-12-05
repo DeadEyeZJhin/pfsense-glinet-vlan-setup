@@ -520,3 +520,31 @@ body.inking,body.inking .deck,body.inking .slide{touch-action:none;overscroll-be
   .topbar{background:var(--panel-solid)}
   .rail button.on,.orbit .dot{box-shadow:none}
 }
+
+/* ---- failover timeline + PPPoE lane controls ---- */
+.fotl svg{width:100%;height:auto;display:block}
+@keyframes foSweep{from{transform:translateX(0)}to{transform:translateX(1076px)}}
+.fo-head{animation:foSweep 14s linear infinite;transform-box:view-box}
+@media (prefers-reduced-motion:reduce){.fo-head{animation:none;opacity:.35}}
+@media print{.fo-head{display:none}}
+.ppl{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.ppl input{width:120px}
+.ppl b{font:600 11.5px var(--mono);color:var(--text);min-width:28px;text-align:right}
+/* A 30-minute timeline squeezed into 375px is unreadable. Let it keep a
+   usable width and scroll sideways instead — safe now that a horizontal
+   drag no longer changes slides. */
+@media(max-width:760px){
+  .fotl{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  .fotl svg{min-width:680px}
+  .fotl::after{content:"swipe the timeline \2194";display:block;font:600 10px var(--mono);
+    color:var(--dim);letter-spacing:.1em;text-transform:uppercase;padding:6px 2px 0}
+}
+
+/* stacked-NAT walkthrough: seven columns need room, so it scrolls
+   sideways on a phone rather than squashing into unreadable boxes */
+.natwrap{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+#natCv,#pnCv{display:block;width:100%;height:252px;min-width:880px}
+@media(max-width:920px){
+  .natwrap::after{content:"swipe the diagram \2194";display:block;font:600 10px var(--mono);
+    letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:6px 0 0}
+}

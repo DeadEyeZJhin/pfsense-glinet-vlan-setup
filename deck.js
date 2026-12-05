@@ -1825,3 +1825,655 @@ addEventListener('keydown', e=>{
 ui();
 })();
 }
+
+/* ============================================================
+   6. DYNAMIC IP vs PPPoE — two lanes, same traffic
+   Left lane forwards the packet untouched. Right lane wraps every
+   packet in an 8-byte PPPoE header at the router and unwraps it at
+   the far end, which is the whole cost difference in one picture.
+   ============================================================ */
+(function(){
+  const dhcpCv = document.getElementById('pppDhcp');
+  if(!dhcpCv) return;                         /* deck without this slide */
+  const ppCv = document.getElementById('pppPppoe');
+  const slide = dhcpCv.closest('.slide');
+  const $ = id => document.getElementById(id);
+
+  const CSS = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  let col = {};
+  function colours(){
+    col = {acc2:CSS('--accent-2')||'#5AA9E6', warn:CSS('--warn')||'#FBBF24',
+           good:CSS('--good')||'#34D399', dim:CSS('--dim')||'#6b7694',
+           line:CSS('--stroke-strong')||'#2a3350', text:CSS('--muted')||'#9aa5bd'};
+  }
+  colours();
+  new MutationObserver(colours).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+  /* spacing matters more than it looks: spawn must be slower than travel or
+     the packets merge into one solid bar and the picture says nothing */
+  const PKT_W = 24, SPEED = 2.2, SPAWN_MS = 700, HDR_W = 7, GATE_HW = 22;
+  const gateX = L => L.w*0.47, exitX = L => L.w*0.78;
+  /* the width a packet is actually painted at, so it can be centred in a gate
+     instead of pausing with its left edge on the gate's centre line */
+  const drawnW = (L,p) => (L.pppoe ? PKT_W-3 : PKT_W)
+                        + (L.pppoe && p.wrapped && !p.unwrapped ? HDR_W : 0);
+  function Lane(cv, pppoe){
+    return {cv, ctx:cv.getContext('2d'), pppoe, pkts:[], spawn:0, w:0, h:0, dpr:1};
+  }
+  const lanes = [Lane(dhcpCv,false), Lane(ppCv,true)];
+
+  function fit(L){
+    const r = Math.min(2, devicePixelRatio||1);
+    const w = L.cv.clientWidth, h = L.cv.clientHeight;
+    if(w===L.w && h===L.h && r===L.dpr) return;
+    L.w=w; L.h=h; L.dpr=r;
+    L.cv.width = Math.round(w*r); L.cv.height = Math.round(h*r);
+    L.ctx.setTransform(r,0,0,r,0,0);
+  }
+
+  function step(L, dt){
+    L.spawn -= dt;
+    if(L.spawn <= 0){ L.spawn = SPAWN_MS; L.pkts.push({x:-PKT_W, wrapped:false, unwrapped:false, hold:0}); }
+    for(const p of L.pkts){
+      if(p.hold > 0){ p.hold -= dt; continue; }
+      /* the gate pauses each packet just long enough to do the work, and parks
+         it dead centre in the box while it happens */
+      if(L.pppoe && !p.wrapped && p.x + drawnW(L,p)/2 >= gateX(L)){
+        p.wrapped = true; p.hold = 150; p.x = gateX(L) - drawnW(L,p)/2; continue;
+      }
+      if(L.pppoe && p.wrapped && !p.unwrapped && p.x + drawnW(L,p)/2 >= exitX(L)){
+        p.unwrapped = true; p.hold = 110; p.x = exitX(L) - drawnW(L,p)/2; continue;
+      }
+      p.x += SPEED * dt/16;
+    }
+    L.pkts = L.pkts.filter(p => p.x < L.w + 60);
+  }
+
+  function draw(L){
+    const c = L.ctx, w = L.w, h = L.h, mid = h*0.5;
+    c.clearRect(0,0,w,h);
+    /* the wire */
+    c.strokeStyle = col.line; c.lineWidth = 1; c.setLineDash([4,5]);
+    c.beginPath(); c.moveTo(0, mid); c.lineTo(w, mid); c.stroke(); c.setLineDash([]);
+    /* the router, where the work happens (or does not) */
+    c.font = '600 9.5px ui-monospace,monospace'; c.textAlign = 'center';
+    const gate = (x, label, tone, tint) => {
+      c.fillStyle = tint; c.fillRect(x-GATE_HW, mid-34, GATE_HW*2, 68);
+      c.strokeStyle = tone; c.lineWidth = 1.3;
+      c.strokeRect(x-GATE_HW, mid-34, GATE_HW*2, 68);
+      c.fillStyle = tone; c.fillText(label, x, mid-40);
+    };
+    gate(gateX(L), L.pppoe ? 'WRAP' : 'PASS',
+         L.pppoe ? col.warn : col.good,
+         L.pppoe ? 'rgba(251,191,36,.13)' : 'rgba(52,211,153,.10)');
+    /* the far end of the PPPoE session is where the header comes back off */
+    if(L.pppoe) gate(exitX(L), 'UNWRAP', col.warn, 'rgba(251,191,36,.13)');
+    c.fillStyle = col.dim; c.textAlign = 'left';
+    c.fillText('client', 4, mid+44); c.textAlign='right'; c.fillText('internet', w-4, mid+44);
+    /* packets */
+    for(const p of L.pkts){
+      const payW = L.pppoe ? PKT_W-3 : PKT_W;
+      c.fillStyle = col.acc2;
+      c.fillRect(p.x, mid-9, payW, 18);
+      if(L.pppoe && p.wrapped && !p.unwrapped){
+        c.fillStyle = col.warn;                 /* the 8-byte header, drawn big enough to see */
+        c.fillRect(p.x+payW, mid-9, 7, 18);
+      }
+      if(p.hold > 0){                           /* a visible stall = the CPU doing the work */
+        c.strokeStyle = L.pppoe ? col.warn : col.good; c.lineWidth = 1.2;
+        c.strokeRect(p.x-2.5, mid-12, drawnW(L,p)+5, 24);
+      }
+    }
+  }
+
+  /* illustrative model: DHCP cost is per lease, PPPoE is per session AND per packet */
+  function readouts(){
+    const n = +$('ppUsers').value;
+    $('ppUsersVal').textContent = n;
+    $('dhcpCpu').textContent = Math.round(3 + n*0.035) + ' %';
+    $('ppCpu').textContent   = Math.min(99, Math.round(9 + n*0.21)) + ' %';
+    $('dhcpRam').textContent = (n*0.06).toFixed(1) + ' MB';
+    $('ppRam').textContent   = (n*0.55).toFixed(1) + ' MB';
+  }
+  $('ppUsers').addEventListener('input', readouts);
+  readouts();
+
+  let running = true, last = performance.now();
+  $('ppToggle').onclick = ()=>{
+    running = !running;
+    $('ppToggleLabel').textContent = running ? 'Pause' : 'Resume';
+  };
+
+  /* same rule as the FQ-CoDel simulator: off screen means no work at all */
+  const visible = () => !document.hidden && slide.classList.contains('on');
+  (function frame(now){
+    requestAnimationFrame(frame);
+    const dt = Math.min(60, now-last); last = now;
+    if(!visible()) return;
+    lanes.forEach(fit);
+    if(running) lanes.forEach(L=>step(L, dt));
+    lanes.forEach(draw);
+  })(last);
+})();
+
+/* ============================================================
+   7. FAILOVER TIMELINE — why a hiccup must not move anybody
+   Pure SVG + CSS so it freezes with the slide like every other
+   animation, instead of burning a rAF loop in the background.
+   ============================================================ */
+(function(){
+  const host = document.getElementById('foTimeline');
+  if(!host) return;
+  const W = 1180, H = 186, L = 86, R = W-18, span = R-L, MINS = 30;
+  const t = m => L + span*(m/MINS);
+  /* ISP A: healthy, then dead 6→17, then healthy but unproven */
+  const bands = [
+    {a:0,  b:6,  c:'var(--good)', k:'A healthy'},
+    {a:6,  b:17, c:'var(--bad)',  k:'A down'},
+    {a:17, b:30, c:'var(--good)', k:'A back'}
+  ];
+  const rows = [
+    {y:30, label:'ISP A line', segs:bands},
+    {y:78, label:'What the router does', segs:[
+      {a:0,  b:6,  c:'var(--good)', k:'on A'},
+      {a:6,  b:16, c:'var(--warn)', k:'counting \u2014 still on A'},
+      {a:16, b:29, c:'var(--bad)',  k:'switched to B'},
+      {a:29, b:30, c:'var(--good)', k:'back on A'}
+    ]}
+  ];
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="failover timing">`;
+  for(const row of rows){
+    s += `<text x="8" y="${row.y+19}" font-family="var(--sans)" font-size="12" font-weight="700" fill="var(--muted)">${row.label}</text>`;
+    for(const g of row.segs){
+      s += `<rect x="${t(g.a)}" y="${row.y}" width="${t(g.b)-t(g.a)}" height="28" rx="5"
+              fill="${g.c}" opacity=".20" stroke="${g.c}" stroke-width="1.2"/>`;
+      if(t(g.b)-t(g.a) > 74)
+        s += `<text x="${(t(g.a)+t(g.b))/2}" y="${row.y+18}" text-anchor="middle"
+                font-family="var(--mono)" font-size="10" font-weight="700" fill="${g.c}">${g.k}</text>`;
+    }
+  }
+  /* the two windows that do the actual work */
+  const marks = [
+    {a:6,  b:16, y:118, c:'var(--warn)', k:'hold-down \u00b7 10 min of continuous loss before anybody moves'},
+    {a:17, b:29, y:146, c:'var(--good)', k:'settle \u00b7 12 min of clean probes before moving back'}
+  ];
+  for(const m of marks){
+    s += `<line x1="${t(m.a)}" y1="${m.y}" x2="${t(m.b)}" y2="${m.y}" stroke="${m.c}" stroke-width="1.6" stroke-dasharray="5 4"/>
+          <line x1="${t(m.a)}" y1="${m.y-6}" x2="${t(m.a)}" y2="${m.y+6}" stroke="${m.c}" stroke-width="1.6"/>
+          <line x1="${t(m.b)}" y1="${m.y-6}" x2="${t(m.b)}" y2="${m.y+6}" stroke="${m.c}" stroke-width="1.6"/>
+          <text x="${t(m.a)+8}" y="${m.y-9}" font-family="var(--mono)" font-size="10" font-weight="700" fill="${m.c}">${m.k}</text>`;
+  }
+  /* a single lost ping, the thing that must NOT trigger anything */
+  s += `<line x1="${t(2.5)}" y1="26" x2="${t(2.5)}" y2="60" stroke="var(--bad)" stroke-width="1.4"/>
+        <text x="${t(2.5)+6}" y="24" font-family="var(--mono)" font-size="9.5" font-weight="700"
+          fill="var(--bad)">one lost ping \u2014 ignored</text>`;
+  /* minute ruler */
+  for(let m=0;m<=MINS;m+=5)
+    s += `<text x="${t(m)}" y="${H-4}" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--dim)">${m}m</text>`;
+  /* the playhead sweeps the whole window; it pauses with the slide */
+  s += `<line class="fo-head" x1="${L}" y1="20" x2="${L}" y2="${H-18}" stroke="var(--accent)" stroke-width="1.6"/>`;
+  host.innerHTML = s + `</svg>`;
+})();
+
+/* ============================================================
+   8. STACKED NAT — a train of clients, five translations each
+   Several clients walk the chain one hop apart. Each wears its own
+   return address, and every layer rewrites it: same outside IP for
+   all of them, a different port each. That is the whole reason the
+   top of the stack cannot tell them apart any more.
+   ============================================================ */
+(function(){
+  const cv = document.getElementById('natCv');
+  if(!cv) return;                             /* deck without this slide */
+  const ctx = cv.getContext('2d');
+  const slide = cv.closest('.slide');
+  const $ = id => document.getElementById(id);
+
+  const CSS = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  let col = {};
+  function colours(){
+    col = {acc:CSS('--accent')||'#7C5CFF', acc2:CSS('--accent-2')||'#5AA9E6',
+           bad:CSS('--bad')||'#F87171', warn:CSS('--warn')||'#FBBF24',
+           good:CSS('--good')||'#34D399', dim:CSS('--dim')||'#6b7694',
+           line:CSS('--stroke-strong')||'#2a3350', text:CSS('--muted')||'#9aa5bd',
+           panel:CSS('--panel-solid')||'#0e1322'};
+  }
+  colours();
+  new MutationObserver(colours).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+  const NODES = [
+    {t:'CLIENT',  s:'a laptop',          k:'cli'},
+    {t:'NAT #4',  s:"client's router",   k:'nat'},
+    {t:'NAT #3',  s:'next router up',    k:'nat'},
+    {t:'NAT #2',  s:'house router',      k:'nat'},
+    {t:'NAT #1',  s:'ISP modem',         k:'nat'},
+    {t:'CGNAT',   s:'carrier \u00b7 not yours', k:'cg'},
+    {t:'SERVER',  s:'the site opened',   k:'srv'}
+  ];
+  /* the inside address is the client's own; after that every client wears the
+     SAME outside IP as the others and is told apart only by its port */
+  const SRC = k => [
+    `192.168.1.${50+k}:${4821+k*13}`,
+    `192.168.0.23:${51002+k*37}`,
+    `10.0.0.14:${40115+k*29}`,
+    `192.168.8.7:${33280+k*41}`,
+    `100.64.19.88:${62044+k*23}`,
+    `203.0.113.9:${18237+k*53}`
+  ];
+  const HUE = ['#5AA9E6','#A78BFA','#F472B6','#34D399'];
+
+  const MOVE_MS = 820, HOLD_NAT = 660, HOLD_END = 950, HOLD_HOME = 1300;
+  /* one stage apart, so the train never piles up on a single column */
+  const STAGE = MOVE_MS + HOLD_NAT;
+  const ease = f => f < .5 ? 2*f*f : 1 - Math.pow(-2*f+2, 2)/2;
+
+  let trips = [];
+  function build(n){
+    trips = [];
+    for(let k = 0; k < n; k++)
+      trips.push({k, src:SRC(k), i:0, dir:1, mode:'hold', e:-k*STAGE, cur:0, rw:0, used:[]});
+  }
+
+  function adv(t, dt){
+    t.e += dt;
+    if(t.mode === 'move'){
+      if(t.e < MOVE_MS) return;
+      t.e = 0; t.i += t.dir; t.mode = 'hold';
+      if(t.i >= 1 && t.i <= 5){
+        /* outbound stamps a new address and opens a state entry;
+           the reply reuses that entry and peels the address back off */
+        if(t.dir > 0){ t.cur = t.i; t.used[t.i] = true; }
+        else t.cur = t.i - 1;
+        t.rw++;
+      }
+      return;
+    }
+    const hold = t.i === 6 ? HOLD_END : t.i === 0 ? HOLD_HOME : HOLD_NAT;
+    if(t.e < hold) return;
+    t.e = 0;
+    if(t.i === 6) t.dir = -1;
+    else if(t.i === 0 && t.dir < 0){ t.dir = 1; t.rw = 0; t.cur = 0; t.used = []; }
+    t.mode = 'move';
+  }
+
+  /* one press of Step finishes whatever stage each client is in */
+  function stepAll(){
+    for(const t of trips){
+      const i = t.i, m = t.mode;
+      let guard = 0;
+      while(t.i === i && t.mode === m && guard++ < 500) adv(t, 60);
+    }
+  }
+
+  let w = 0, h = 0, dpr = 1;
+  function fit(){
+    const r = Math.min(2, devicePixelRatio||1), cw = cv.clientWidth, ch = cv.clientHeight;
+    if(cw === w && ch === h && r === dpr) return;
+    w = cw; h = ch; dpr = r;
+    cv.width = Math.round(cw*r); cv.height = Math.round(ch*r);
+    ctx.setTransform(r,0,0,r,0,0);
+  }
+
+  const PAD = 8;
+  const cx = i => PAD + (i + 0.5) * (w - 2*PAD) / NODES.length;
+
+  function rrect(c,x,y,bw,bh,r){
+    c.beginPath();
+    c.moveTo(x+r,y); c.arcTo(x+bw,y,x+bw,y+bh,r); c.arcTo(x+bw,y+bh,x,y+bh,r);
+    c.arcTo(x,y+bh,x,y,r); c.arcTo(x,y,x+bw,y,r); c.closePath();
+  }
+
+  function draw(){
+    const c = ctx, mid = h*0.52, BH = 56, BW = Math.min(112, (w-2*PAD)/NODES.length - 8);
+    const TOP = mid - BH/2 - 44, BOT = mid + BH/2 + 44;
+    c.clearRect(0,0,w,h);
+    c.textAlign = 'center';
+
+    c.setLineDash([4,5]); c.lineWidth = 1; c.strokeStyle = col.line;
+    [TOP,BOT].forEach(y=>{ c.beginPath(); c.moveTo(PAD,y); c.lineTo(w-PAD,y); c.stroke(); });
+    c.setLineDash([]);
+    c.font = '700 9px ui-monospace,monospace'; c.fillStyle = col.dim;
+    c.textAlign = 'left';  c.fillText('REQUEST  \u2192', PAD+2, TOP-15);
+    c.textAlign = 'right'; c.fillText('\u2190  REPLY',   w-PAD-2, BOT+19);
+    c.textAlign = 'center';
+
+    /* a node lights up if anybody is being translated there right now */
+    const busy = new Map();
+    for(const t of trips) if(t.mode === 'hold' && t.e >= 0) busy.set(t.i, t);
+
+    NODES.forEach((nd,i)=>{
+      const x = cx(i) - BW/2, y = mid - BH/2, on = busy.has(i);
+      const tone = nd.k === 'nat' ? col.bad : nd.k === 'cg' ? col.dim
+                 : nd.k === 'srv' ? col.good : col.acc2;
+      if(nd.k === 'cg') c.setLineDash([5,4]);
+      rrect(c,x,y,BW,BH,9);
+      c.fillStyle = on ? (nd.k === 'nat' ? 'rgba(248,113,113,.16)' : 'rgba(90,169,230,.14)')
+                       : 'rgba(255,255,255,.02)';
+      c.fill();
+      c.strokeStyle = on ? tone : col.line; c.lineWidth = on ? 1.8 : 1; c.stroke();
+      c.setLineDash([]);
+
+      c.fillStyle = on ? tone : col.text; c.font = '800 11px ui-monospace,monospace';
+      c.fillText(nd.t, cx(i), y+21);
+      c.fillStyle = col.dim; c.font = '600 8.5px ui-monospace,monospace';
+      c.fillText(nd.s, cx(i), y+35);
+      /* how many clients this layer is currently holding an entry for */
+      if(nd.k === 'nat'){
+        const n = trips.reduce((a,t)=> a + (t.used[i] ? 1 : 0), 0);
+        c.fillStyle = n ? col.warn : col.line;
+        c.font = '700 8px ui-monospace,monospace';
+        c.fillText(n ? `table: ${n} ${n===1?'entry':'entries'}` : 'table: empty', cx(i), y+49);
+      }
+      if(nd.k === 'cg'){
+        c.fillStyle = col.dim; c.font = '700 8px ui-monospace,monospace';
+        c.fillText('table: theirs', cx(i), y+49);
+      }
+    });
+
+    /* the train — drawn back to front so the leader sits on top */
+    for(let n = trips.length - 1; n >= 0; n--){
+      const t = trips[n];
+      if(t.mode === 'hold' && t.e < 0) continue;      /* still queued up */
+      const from = t.i, to = t.i + t.dir;
+      const px = t.mode === 'move'
+               ? cx(from) + (cx(to) - cx(from)) * ease(t.e/MOVE_MS)
+               : cx(t.i);
+      const py = t.dir > 0 ? TOP : BOT;
+      const working = t.mode === 'hold' && t.i > 0 && t.i < 6;
+      const hue = HUE[t.k % HUE.length];
+
+      if(working){
+        c.strokeStyle = col.bad; c.lineWidth = 1; c.setLineDash([2,3]);
+        c.beginPath();
+        if(t.dir > 0){ c.moveTo(px, py+11); c.lineTo(px, mid - 32); }
+        else { c.moveTo(px, mid + 32); c.lineTo(px, py-11); }
+        c.stroke(); c.setLineDash([]);
+      }
+
+      /* on a narrow canvas the columns sit closer than a full-size pill,
+         so the pill tightens rather than colliding with the one behind */
+      const tight = (w-2*PAD)/NODES.length < 150;
+      c.font = (tight ? '700 9px ' : '700 10px ') + 'ui-monospace,monospace';
+      const label = SRC(t.k)[t.cur];
+      const lw = c.measureText(label).width + (tight ? 22 : 30);
+      rrect(c, px - lw/2, py - 10, lw, 20, 6);
+      c.fillStyle = col.panel; c.fill();
+      c.strokeStyle = working ? col.warn : hue; c.lineWidth = working ? 1.7 : 1.1; c.stroke();
+      /* a colour chip so one client can be followed the whole way round */
+      c.fillStyle = hue;
+      rrect(c, px - lw/2 + 5, py - 4, 8, 8, 2); c.fill();
+      c.fillStyle = working ? col.warn : hue;
+      c.fillText(label, px + (tight ? 5 : 7), py+4);
+      if(working){
+        c.fillStyle = col.warn; c.font = '700 8.5px ui-monospace,monospace';
+        c.fillText(t.dir > 0 ? 'rewriting\u2026' : 'looking it back up\u2026',
+                   px, t.dir > 0 ? py-16 : py+17);
+      }
+    }
+
+    c.font = '600 9px ui-monospace,monospace'; c.fillStyle = col.dim;
+    c.textAlign = 'left';
+    c.fillText('each client keeps its own port at every layer \u00b7 addresses and ports are illustrative', PAD+2, h-4);
+    c.textAlign = 'center';
+  }
+
+  let shown = '';
+  function readouts(){
+    const lead = trips[0] ? trips[0].rw : 0;
+    const total = trips.reduce((a,t)=> a + t.used.filter(Boolean).length, 0);
+    const key = lead + '/' + total;
+    if(key === shown) return;
+    shown = key;
+    $('natRw').textContent = lead;
+    $('natEntries').textContent = total;
+  }
+
+  /* ---- transport controls ---- */
+  let running = true, rate = 1, last = performance.now();
+  const RATES = [1, 2, 4];
+  $('natToggle').onclick = ()=>{
+    running = !running;
+    $('natToggleLabel').textContent = running ? 'Pause' : 'Resume';
+  };
+  $('natSpeed').onclick = ()=>{
+    rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
+    $('natSpeedLabel').textContent = rate + '\u00d7';
+  };
+  $('natStep').onclick = ()=>{ stepAll(); readouts(); };
+  const clients = $('natClients');
+  clients.addEventListener('input', ()=>{
+    $('natClientsVal').textContent = clients.value;
+    build(+clients.value); shown = '';
+  });
+  build(+clients.value);
+  $('natClientsVal').textContent = clients.value;
+
+  const visible = () => !document.hidden && slide.classList.contains('on');
+  (function frame(now){
+    requestAnimationFrame(frame);
+    const dt = Math.min(60, now-last) * rate; last = now;
+    if(!visible()) return;
+    fit();
+    if(running) for(const t of trips) adv(t, dt);
+    draw(); readouts();
+  })(last);
+})();
+
+/* ============================================================
+   9. PPPoE SERVER + STACKED NAT — the two problems together
+   The grey frame is the wire and never changes width. Every PPPoE
+   hop takes 8 bytes of it for a header; the header is stripped one
+   hop later but the payload room is gone for good, which is the
+   whole reason end-to-end MTU ends up at 1484 and nobody is told.
+   Several clients walk it at once, because every one of them pays
+   the same toll at the same two boxes.
+   ============================================================ */
+(function(){
+  const cv = document.getElementById('pnCv');
+  if(!cv) return;                             /* deck without this slide */
+  const ctx = cv.getContext('2d');
+  const slide = cv.closest('.slide');
+  const $ = id => document.getElementById(id);
+
+  const CSS = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  let col = {};
+  function colours(){
+    col = {acc2:CSS('--accent-2')||'#5AA9E6', bad:CSS('--bad')||'#F87171',
+           warn:CSS('--warn')||'#FBBF24', good:CSS('--good')||'#34D399',
+           dim:CSS('--dim')||'#6b7694', line:CSS('--stroke-strong')||'#2a3350',
+           text:CSS('--muted')||'#9aa5bd', panel:CSS('--panel-solid')||'#0e1322'};
+  }
+  colours();
+  new MutationObserver(colours).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+  /* act: what this box does to the packet as it passes through.
+     nat = rewrite the return address, wrap/unwrap = the PPPoE header */
+  const NODES = [
+    {t:'CLIENT',    s:'a laptop',                 act:[]},
+    {t:'NAT #4',    s:"client's router",          act:['nat']},
+    {t:'NAT #3',    s:'AP \u00b7 PPPoE client',   act:['nat','wrap']},
+    {t:'PPPoE SRV', s:'reseller \u00b7 NAT #2',   act:['unwrap','nat']},
+    {t:'NAT #1',    s:'modem \u00b7 PPPoE client',act:['nat','wrap']},
+    {t:'CGNAT',     s:'carrier PPPoE server',     act:['unwrap','nat']},
+    {t:'INTERNET',  s:'the site',                 act:[]}
+  ];
+
+  const MOVE_MS = 860, HOLD_MS = 820, HOLD_END = 1400;
+  const STAGE = MOVE_MS + HOLD_MS;
+  const ease = f => f < .5 ? 2*f*f : 1 - Math.pow(-2*f+2, 2)/2;
+
+  let trips = [];
+  function build(n){
+    trips = [];
+    for(let k = 0; k < n; k++)
+      trips.push({k, i:0, mode:'hold', e:-k*STAGE, hdr:0, cuts:0, enc:0, nats:0});
+  }
+
+  function adv(t, dt){
+    t.e += dt;
+    if(t.mode === 'move'){
+      if(t.e < MOVE_MS) return;
+      t.e = 0; t.i++; t.mode = 'hold';
+      for(const a of NODES[t.i].act){
+        if(a === 'nat') t.nats++;
+        /* the header goes on here and the payload room goes with it; the
+           header comes off a hop later but the room never comes back */
+        if(a === 'wrap'){ t.hdr = 1; t.cuts++; t.enc++; }
+        if(a === 'unwrap') t.hdr = 0;
+      }
+      return;
+    }
+    if(t.e < (t.i === NODES.length-1 ? HOLD_END : HOLD_MS)) return;
+    t.e = 0;
+    if(t.i === NODES.length-1){ t.i = 0; t.hdr = 0; t.cuts = 0; t.enc = 0; t.nats = 0; }
+    t.mode = 'move';
+  }
+
+  function stepAll(){
+    for(const t of trips){
+      const i = t.i, m = t.mode;
+      let guard = 0;
+      while(t.i === i && t.mode === m && guard++ < 500) adv(t, 60);
+    }
+  }
+
+  let w = 0, h = 0, dpr = 1;
+  function fit(){
+    const r = Math.min(2, devicePixelRatio||1), cw = cv.clientWidth, ch = cv.clientHeight;
+    if(cw === w && ch === h && r === dpr) return;
+    w = cw; h = ch; dpr = r;
+    cv.width = Math.round(cw*r); cv.height = Math.round(ch*r);
+    ctx.setTransform(r,0,0,r,0,0);
+  }
+
+  const PAD = 8, CUT = 11;
+  const cx = i => PAD + (i + 0.5) * (w - 2*PAD) / NODES.length;
+
+  function rrect(c,x,y,bw,bh,r){
+    c.beginPath();
+    c.moveTo(x+r,y); c.arcTo(x+bw,y,x+bw,y+bh,r); c.arcTo(x+bw,y+bh,x,y+bh,r);
+    c.arcTo(x,y+bh,x,y,r); c.arcTo(x,y,x+bw,y,r); c.closePath();
+  }
+
+  function draw(){
+    const c = ctx, mid = h*0.60, BH = 54, BW = Math.min(112, (w-2*PAD)/NODES.length - 8);
+    const TR = mid - BH/2 - 50;                 /* the packets' track */
+    const FRAME = Math.min(104, (w-2*PAD)/NODES.length - 16);
+    c.clearRect(0,0,w,h);
+    c.textAlign = 'center';
+
+    c.setLineDash([4,5]); c.lineWidth = 1; c.strokeStyle = col.line;
+    c.beginPath(); c.moveTo(PAD,TR); c.lineTo(w-PAD,TR); c.stroke(); c.setLineDash([]);
+
+    const busy = new Map();
+    for(const t of trips) if(t.mode === 'hold' && t.e >= 0) busy.set(t.i, t);
+
+    NODES.forEach((nd,i)=>{
+      const x = cx(i) - BW/2, y = mid - BH/2, on = busy.has(i);
+      const doesNat = nd.act.includes('nat');
+      const pppoe = nd.act.some(a => a === 'wrap' || a === 'unwrap');
+      const tone = doesNat ? col.bad : i === NODES.length-1 ? col.good : col.acc2;
+      rrect(c,x,y,BW,BH,9);
+      c.fillStyle = on ? (doesNat ? 'rgba(248,113,113,.16)' : 'rgba(90,169,230,.14)')
+                       : 'rgba(255,255,255,.02)';
+      c.fill();
+      c.strokeStyle = on ? tone : col.line; c.lineWidth = on ? 1.8 : 1; c.stroke();
+
+      c.fillStyle = on ? tone : col.text; c.font = '800 10.5px ui-monospace,monospace';
+      c.fillText(nd.t, cx(i), y+20);
+      c.fillStyle = col.dim; c.font = '600 8.5px ui-monospace,monospace';
+      c.fillText(nd.s, cx(i), y+34);
+      if(pppoe){
+        c.fillStyle = on ? col.warn : col.line; c.font = '700 8px ui-monospace,monospace';
+        c.fillText(nd.act.includes('wrap') ? '+8 byte header' : 'header stripped', cx(i), y+47);
+      }
+      if(on && nd.act.length){
+        c.strokeStyle = tone; c.lineWidth = 1; c.setLineDash([2,3]);
+        c.beginPath(); c.moveTo(cx(i), TR+22); c.lineTo(cx(i), y-4); c.stroke();
+        c.setLineDash([]);
+        c.fillStyle = tone; c.font = '700 8.5px ui-monospace,monospace';
+        c.fillText(nd.act.map(a=>a==='nat'?'rewrite src':a==='wrap'?'wrap':'unwrap').join(' + '),
+                   cx(i), y-9);
+      }
+    });
+
+    for(let n = trips.length - 1; n >= 0; n--){
+      const t = trips[n];
+      if(t.mode === 'hold' && t.e < 0) continue;
+      const px = t.mode === 'move'
+               ? cx(t.i) + (cx(t.i+1) - cx(t.i)) * ease(t.e/MOVE_MS)
+               : cx(t.i);
+      const fx = px - FRAME/2, fy = TR - 13, FH = 26;
+      c.setLineDash([3,3]); c.lineWidth = 1; c.strokeStyle = col.dim;
+      rrect(c,fx,fy,FRAME,FH,5); c.stroke(); c.setLineDash([]);
+
+      /* payload room only ever shrinks with the cuts; the header sits on top of
+         it, so at the moment of a wrap the frame is exactly full again */
+      const payW = FRAME - t.cuts*CUT;
+      let bx = fx + 1;
+      if(t.hdr){
+        rrect(c,bx,fy+2,CUT-2,FH-4,3);
+        c.fillStyle = 'rgba(251,191,36,.9)'; c.fill();
+        bx += CUT;
+      }
+      rrect(c,bx,fy+2,payW-2,FH-4,3);
+      c.fillStyle = 'rgba(90,169,230,.88)'; c.fill();
+      c.fillStyle = col.panel; c.font = '800 9px ui-monospace,monospace';
+      c.fillText(String(1500 - t.cuts*8), bx + (payW-2)/2, fy+17);
+      if(t.cuts && !t.hdr){
+        c.fillStyle = col.dim; c.font = '700 8px ui-monospace,monospace';
+        c.fillText('\u2212' + t.cuts*8, fx + FRAME - t.cuts*CUT/2, fy+17);
+      }
+      /* name the client so one bar can be followed down the chain */
+      c.fillStyle = col.dim; c.font = '700 8px ui-monospace,monospace';
+      c.fillText('client ' + (t.k+1), px, fy - 6);
+    }
+
+    c.font = '600 9px ui-monospace,monospace'; c.fillStyle = col.dim;
+    c.textAlign = 'left';
+    c.fillText('outbound only \u00b7 the reply does all of it in reverse \u00b7 bar widths exaggerated to be visible',
+               PAD+2, h-4);
+    c.textAlign = 'center';
+  }
+
+  let shown = '';
+  function readouts(){
+    const t = trips[0]; if(!t) return;
+    const key = t.cuts + '/' + t.nats + '/' + t.enc;
+    if(key === shown) return;
+    shown = key;
+    $('pnMtu').textContent = 1500 - t.cuts*8;
+    $('pnEnc').textContent = t.enc;
+    $('pnNat').textContent = t.nats;
+  }
+
+  /* ---- transport controls ---- */
+  let running = true, rate = 1, last = performance.now();
+  const RATES = [1, 2, 4];
+  $('pnToggle').onclick = ()=>{
+    running = !running;
+    $('pnToggleLabel').textContent = running ? 'Pause' : 'Resume';
+  };
+  $('pnSpeed').onclick = ()=>{
+    rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
+    $('pnSpeedLabel').textContent = rate + '\u00d7';
+  };
+  $('pnStep').onclick = ()=>{ stepAll(); readouts(); };
+  const clients = $('pnClients');
+  clients.addEventListener('input', ()=>{
+    $('pnClientsVal').textContent = clients.value;
+    build(+clients.value); shown = '';
+  });
+  build(+clients.value);
+  $('pnClientsVal').textContent = clients.value;
+
+  const visible = () => !document.hidden && slide.classList.contains('on');
+  (function frame(now){
+    requestAnimationFrame(frame);
+    const dt = Math.min(60, now-last) * rate; last = now;
+    if(!visible()) return;
+    fit();
+    if(running) for(const t of trips) adv(t, dt);
+    draw(); readouts();
+  })(last);
+})();
