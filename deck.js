@@ -209,9 +209,9 @@ function siteB(){
   const W=980, colW=214, gap=32, startX=(W-(colW*4+gap*3))/2;
   const nodes=[
     {id:'olt', x:W/2-140, y:8,   w:280, h:50, tone:'isp',  title:'PLDT NAPBOX / OLT', lines:['GPON fiber drop']},
-    {id:'mdm', x:W/2-140, y:92,  w:280, h:58, tone:'isp',  title:'PLDT Modem', lines:['UnCGNAT done · CPE routed']},
-    {id:'gl',  x:W/2-170, y:184, w:340, h:62, tone:'core', title:'GL-AX1800 (Flint)',
-     lines:['router + switch + SQM in one box','FQ-CoDel · STP · GoodCloud']}
+    {id:'mdm', x:W/2-140, y:92,  w:280, h:58, tone:'isp',  title:'PLDT Modem', lines:['UnCGNAT done · CPE routed','NAT #1 · owner declines bridge'], badge:'1'},
+    {id:'gl',  x:W/2-170, y:184, w:340, h:66, tone:'core', title:'GL-AX1800 (Flint)',
+     lines:['router + switch + SQM in one box','FQ-CoDel · STP · GoodCloud','NAT #2 · the last one'], badge:'2'}
   ];
   const edges=[
     {from:'olt',to:'mdm'},
@@ -219,7 +219,7 @@ function siteB(){
   ];
   VLB.forEach((v,i)=>{
     const x = startX + i*(colW+gap);
-    nodes.push({id:'v'+i, x, y:302, w:colW, h:66, tone:'vlan', title:v.p+' · '+v.v, lines:[v.ip, v.d]});
+    nodes.push({id:'v'+i, x, y:302, w:colW, h:70, tone:'vlan', title:v.p+' · '+v.v, lines:[v.ip, v.d, 'routed · no NAT']});
     nodes.push({id:'ap'+i, x:x+16, y:408, w:colW-32, h:44, tone:'edge', title:'LiteBeam AC Gen2', lines:['AP']});
     nodes.push({id:'st'+i, x:x+16, y:510, w:colW-32, h:44, tone:'edge', title:'LiteBeam AC Gen2', lines:['Station']});
     nodes.push({id:'cl'+i, x:x+16, y:590, w:colW-32, h:46, tone:'edge', title: i===0?'Admin segment':'Client segment', lines:[v.e]});
@@ -228,7 +228,15 @@ function siteB(){
     edges.push({from:'ap'+i,to:'st'+i,label:'5 GHz P2P',wifi:true});
     edges.push({from:'st'+i,to:'cl'+i});
   });
-  return diagram({w:W,h:660,nodes,edges,caption:'Site B topology — GL-AX1800'});
+  let svg = diagram({w:W,h:660,nodes,edges,caption:'Site B topology — GL-AX1800'});
+  /* Site 2 is honestly two NATs, not one: the CPE stays routed because the
+     property owner declines bridging. Say so rather than quietly claim one. */
+  svg = svg.replace('</svg>',
+   `<text x="2" y="654" font-family="var(--mono)" font-size="11.5" font-weight="700"
+     fill="var(--warn)">2 NAT TOTAL · the CPE is the extra one, not the design</text>
+    <text x="${W-2}" y="654" text-anchor="end" font-family="var(--mono)" font-size="11.5" font-weight="700"
+     fill="var(--muted)">a router a client plugs in here is their own NAT #3</text></svg>`);
+  return svg;
 }
 
 /* ---------- CGNAT ---------- */

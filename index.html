@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="deck.css?v=6">
+<link rel="stylesheet" href="deck.css?v=7">
 </head>
 <body>
 
@@ -289,6 +289,8 @@
       <div class="card tight"><div class="kpi good">STP</div><div class="lbl">Loop protection on</div></div>
       <div class="card tight"><div class="kpi acc">₱5,000</div><div class="lbl">Whole routing + switching tier</div></div>
     </div>
+    <div class="note warn"><b>Two NATs here, and only one of them is a choice.</b> Site 1 bridges its modem and runs <b>one</b> NAT. Site 2 cannot: the property owner declines bridging, so the PLDT CPE stays in router mode as <b>NAT #1</b> and the GL-AX1800 is <b>NAT #2</b>. <b>The VLANs add nothing</b> — <span class="ip">192.168.20.1</span>, <span class="ip">192.168.30.1</span> and <span class="ip">192.168.40.1</span> are routed interfaces on the GL-AX1800, not translation points, so a packet from VLAN 20 is routed and firewalled, never re-addressed a second time. A client who plugs in their own router makes <b>NAT #3</b>, and that one is theirs.</div>
+    <div class="note good"><b>Two still beats the usual four.</b> UnCGNAT means the public IP reaches the site, so inbound still works and FQ-CoDel still owns the one real bottleneck — the measured result is <b>4,549 connections at load average 0.27</b>. The typical build later in the deck stacks <b>three or four</b> NATs <i>and</i> has no public IP and no shaping. If the owner ever allows bridge mode, Site 2 drops to a single NAT with no other change.</div>
     <div class="note good"><b>Field result:</b> this site runs clean with no managed switch. It is the template for smaller deployments — homes, single offices, and remote sites where a rack is not realistic.</div>
   </div>
 </section>
@@ -1337,6 +1339,6 @@
 
 </main>
 
-<script src="deck.js?v=6"></script>
+<script src="deck.js?v=7"></script>
 </body>
 </html>
